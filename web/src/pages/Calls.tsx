@@ -1,0 +1,32 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Phone, PhoneOff, Send, Volume2, VolumeX } from 'lucide-react';
+import { api, label, phone, useAct, useApi, useT, when } from '../lib.ts';
+import { useMeta } from '../meta.tsx';
+import { Btn, Empty, Head, Load, Modal, Problem } from '../ui.tsx';
+
+export const PURPOSE: Record<string, string> = { requirements: 'Requirements', visit_confirm: 'Confirm site visit', feedback: 'Visit feedback' };
+const QUICK: Record<string, string[]> = { en: ['Yes', 'No', 'I want to speak to a person', 'Stop calling me'], ta: ['சரி', 'இல்லை', 'ஏஜென்டிடம் பேச வேண்டும்', 'அழைப்பை நிறுத்து'], hi: ['हाँ', 'नहीं', 'एजेंट से बात करनी है', 'कॉल बंद करो'] };
+const tone: Record<string, string> = { ready: 'booking', scheduled: 'open', dialling: 'open', in_progress: 'booking', completed: 'won', blocked: 'lost', cancelled: 'lost', failed: 'lost', no_answer: 'paused' };
+
+function Console({ id, onClose }: { id: number; onClose: () => void }) {
+  const q = useApi(`/voice-calls/${id}`), c = q.data, [text, setText] = useState(''), [aloud, setAloud] = useState(false), end = useRef<HTMLDivElement>(null), spoken = useRef(0);
+  const act = useAct(({ path, body }: { path: string; body?: any }) => api(`/voice-calls/${id}/${path}`, 'POST', body ?? {})), last = c?.turns.at(-1), voice = typeof speechSynthesis !== 'undefined';
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [c?.turns.length, act.isPending]);
+  useEffect(() => { if (aloud && last?.speaker === 'assistant' && last.id !== spoken.current) { spoken.current = last.id; const u = new SpeechSynthesisUtterance(last.text); u.lang = `${c.language}-IN`; speechSynthesis.cancel(); speechSynthesis.speak(u); } }, [aloud, last?.id]);
+  useEffect(() => () => { if (voice) speechSynthesis.cancel(); }, []);
+  const say = (t: string) => { if (!t.trim()) return; setText(''); act.mutate({ path: 'turn', body: { text: t } }); };
+  if (!c) return <Modal title="AI call" onClose={onClose}><Load q={q}>{null}</Load></Modal>;
+  const waiting = c.mode === 'simulated' && ['ready', 'scheduled'].includes(c.status), talking = c.status === 'in_progress' && c.mode === 'simulated';
+  return <Modal title={`${c.client_name}, ${PURPOSE[c.purpose].toLowerCase()}`} onClose={onClose}><div className="phone"><div className="panel-head" style={{ margin: 0 }}><span className={`stage ${tone[c.status]}`}>{label(c.outcome ?? c.status)}</span>{voice && c.mode === 'simulated' && <Btn kind="quiet" icon={aloud ? Volume2 : VolumeX} aria-pressed={aloud} onClick={() => { if (aloud) speechSynthesis.cancel(); setAloud(!aloud); }}>{aloud ? 'Reading aloud' : 'Read aloud'}</Btn>}</div>
+    <div className="transcript" role="log">{c.turns.map((t: any) => <div key={t.id} lang={c.language} className={`bubble ${t.speaker}`}><small lang="en">{t.speaker === 'assistant' ? 'AI assistant' : c.client_name}</small>{t.text}</div>)}{act.isPending && <div className="bubble muted">…</div>}{waiting && <Empty>This is a practice call. No phone rings: you answer as the client, and the result is saved to the lead just like a real call.</Empty>}{c.block_reason && <p className="note warn">{c.block_reason}</p>}{c.summary && <div className="note"><b>Summary</b><br />{c.summary}<br /><Link to={`/leads/${c.lead_id}`}>Open the lead</Link></div>}<div ref={end} /></div>
+    <div><Problem error={act.error} />{waiting && <Btn kind="main" icon={Phone} busy={act.isPending} onClick={() => act.mutate({ path: 'start' })} style={{ width: '100%' }}>Answer the call</Btn>}{talking && <><div className="quick">{(QUICK[c.language] ?? QUICK.en).map((t) => <Btn key={t} disabled={act.isPending} onClick={() => say(t)}>{t}</Btn>)}</div><form className="say" onSubmit={(e) => { e.preventDefault(); say(text); }}><input autoFocus lang={c.language} aria-label="Reply as the client" placeholder="Reply as the client" value={text} onChange={(e) => setText(e.target.value)} /><Btn kind="main" type="submit" icon={Send} disabled={act.isPending || !text.trim()}>Say</Btn><Btn kind="danger" onClick={() => act.mutate({ path: 'end' })} aria-label="Hang up"><PhoneOff size={18} aria-hidden /></Btn></form></>}</div></div></Modal>;
+}
+export default function Calls() {
+  const t = useT(), m = useMeta(), q = useApi('/voice-calls', { refetchInterval: 20_000 }), [sp, setSp] = useSearchParams(), id = +(sp.get('call') ?? 0), cancel = useAct((c: number) => api(`/voice-calls/${c}/cancel`, 'POST'), 'Call cancelled'), open = (c: number) => setSp({ call: String(c) });
+  const lang = (k: string) => m.voice.languages.find((l) => l.key === k)?.name;
+  return <><Head title={t('AI calls')} sub="Schedule a call from any lead. Consent, hours and call limits are checked twice: now and just before dialling." />
+    <p className="note" style={{ marginBottom: 16 }}>{m.voice.mode === 'live' ? <><b>Live calling is on.</b> Phones will ring.</> : <><b>Practice mode.</b> No phone rings. Open a call and play the client to see how it goes.</>} {m.voice.ai ? 'Claude holds the conversation.' : 'A scripted assistant holds the conversation in English, Hindi and Tamil. Connect Claude for free-form talk and six more languages.'}</p>
+    <Load q={q}>{q.data?.length ? <div className="table-wrap"><table className="t-cards"><thead><tr><th>{t('Client')}</th><th>Status</th><th>Purpose</th><th>Result</th><th>When</th><th /></tr></thead><tbody>{q.data.map((c: any) => <tr key={c.id}><td><Link to={`/leads/${c.lead_id}`}>{c.client_name}</Link><small className="num">{phone(c.phone)}</small></td><td><span className={`stage ${tone[c.status]}`}>{label(c.status)}</span></td><td>{PURPOSE[c.purpose]}<small>{lang(c.language)}</small></td><td className="full">{c.summary ?? c.block_reason ?? <span className="muted">Not called yet</span>}</td><td className="num nowrap">{when(c.scheduled_at)}</td><td className="right"><div className="actions" style={{ justifyContent: 'flex-end' }}>{['scheduled', 'ready'].includes(c.status) && <Btn onClick={() => cancel.mutate(c.id)}>Cancel</Btn>}<Btn kind={c.status === 'ready' ? 'main' : 'plain'} onClick={() => open(c.id)}>{c.status === 'ready' ? 'Try the call' : 'Open'}</Btn></div></td></tr>)}</tbody></table></div> : <Empty action={<Link className="btn" to="/leads">Open leads</Link>}>No AI calls yet. Open a lead and choose AI call.</Empty>}</Load>
+    {id > 0 && <Console key={id} id={id} onClose={() => setSp({})} />}</>;
+}

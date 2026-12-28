@@ -1,0 +1,202 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { z } from 'zod';
+import type { Purpose } from './compliance.ts';
+
+export const LANGUAGES: Record<string, { name: string; scripted: boolean }> = {
+  en: { name: 'English', scripted: true }, hi: { name: 'हिन्दी', scripted: true }, ta: { name: 'தமிழ்', scripted: true },
+  te: { name: 'తెలుగు', scripted: false }, kn: { name: 'ಕನ್ನಡ', scripted: false }, ml: { name: 'മലയാളം', scripted: false },
+  mr: { name: 'मराठी', scripted: false }, bn: { name: 'বাংলা', scripted: false }, gu: { name: 'ગુજરાતી', scripted: false },
+};
+export const aiReady = () => !!process.env.ANTHROPIC_API_KEY;
+
+export interface Ctx {
+  company: string; clientName: string; purpose: Purpose; language: string;
+  project: null | { name: string; locality: string; city: string; kind: string; rera_no: string | null; available: number; from_price: number | null };
+  appointment: string | null;
+}
+export interface State {
+  step: number; interest?: 'hot' | 'warm' | 'cold'; property_type?: string; location?: string; budget_max?: number; timeline?: string;
+  visit_preference?: string; visit_confirmed?: boolean; feedback?: string; opted_out?: boolean; wants_human?: boolean; callback?: boolean; not_interested?: boolean;
+}
+export interface Turn { speaker: 'assistant' | 'client'; text: string }
+export interface Reply { text: string; state: State; end: boolean }
+
+type L = 'en' | 'hi' | 'ta';
+const lang = (l: string): L => (l === 'hi' || l === 'ta' ? l : 'en');
+
+const T = {
+  greet: {
+    en: (c: Ctx) => `Hello ${c.clientName}, I am an automated assistant calling from ${c.company}. You agreed to receive this call. Say "stop" at any time and we will not call again, or "agent" to speak to a person. Is this a good time?`,
+    hi: (c: Ctx) => `नमस्ते ${c.clientName} जी, मैं ${c.company} की ओर से एक स्वचालित सहायक बोल रही हूँ। आपने इस कॉल के लिए सहमति दी थी। कॉल बंद करवाने के लिए "बंद करो" कहें, या किसी व्यक्ति से बात करने के लिए "एजेंट" कहें। क्या अभी बात कर सकते हैं?`,
+    ta: (c: Ctx) => `வணக்கம் ${c.clientName}, நான் ${c.company} நிறுவனத்தின் தானியங்கி உதவியாளர் பேசுகிறேன். இந்த அழைப்பிற்கு நீங்கள் சம்மதம் தெரிவித்திருந்தீர்கள். அழைப்புகளை நிறுத்த "நிறுத்து" என்றும், நபரிடம் பேச "ஏஜென்ட்" என்றும் சொல்லுங்கள். இப்போது பேசலாமா?`,
+  },
+  type: { en: 'Are you looking for a plot, an apartment, a villa or a commercial space, and in which area?', hi: 'आप प्लॉट, फ्लैट, विला या दुकान में से क्या देख रहे हैं, और किस इलाके में?', ta: 'நீங்கள் மனை, அடுக்குமாடி வீடு, வில்லா அல்லது வணிக இடம், எதைத் தேடுகிறீர்கள்? எந்தப் பகுதியில்?' },
+  budget: { en: 'What is the most you would like to spend, in lakhs or crores?', hi: 'आपका अधिकतम बजट कितने लाख या करोड़ है?', ta: 'உங்கள் அதிகபட்ச பட்ஜெட் எத்தனை லட்சம் அல்லது கோடி?' },
+  budgetAgain: { en: 'Sorry, I missed the amount. For example, "60 lakhs". You can also say "skip".', hi: 'माफ़ कीजिए, राशि समझ नहीं आई। जैसे "60 लाख"। आप "छोड़ो" भी कह सकते हैं।', ta: 'மன்னிக்கவும், தொகை புரியவில்லை. உதாரணமாக "60 லட்சம்". "வேண்டாம்" என்றும் சொல்லலாம்.' },
+  visit: { en: 'Would you like to visit the site? If yes, tell me a day and time that suits you.', hi: 'क्या आप साइट देखने आना चाहेंगे? अगर हाँ, तो कौन सा दिन और समय ठीक रहेगा?', ta: 'இடத்தை நேரில் பார்க்க விரும்புகிறீர்களா? ஆம் எனில், எந்த நாள், எந்த நேரம் வசதியாக இருக்கும்?' },
+  visitNoted: { en: 'Thank you. I have noted that, and your advisor will confirm the visit with you. Goodbye.', hi: 'धन्यवाद। मैंने लिख लिया है, आपके सलाहकार विज़िट की पुष्टि करेंगे। नमस्ते।', ta: 'நன்றி. குறித்துக்கொண்டேன், உங்கள் ஆலோசகர் வருகையை உறுதிசெய்வார். வணக்கம்.' },
+  noVisit: { en: 'No problem. Your advisor will share details that match your needs. Goodbye.', hi: 'कोई बात नहीं। आपके सलाहकार आपकी ज़रूरत के अनुसार जानकारी भेजेंगे। नमस्ते।', ta: 'பரவாயில்லை. உங்கள் தேவைக்கு ஏற்ற விவரங்களை ஆலோசகர் அனுப்புவார். வணக்கம்.' },
+  confirm: { en: (c: Ctx) => `Your site visit${c.project ? ` to ${c.project.name}` : ''} is on ${c.appointment ?? 'the agreed date'}. Will you be able to come?`, hi: (c: Ctx) => `आपकी साइट विज़िट${c.project ? ` (${c.project.name})` : ''} ${c.appointment ?? 'तय समय'} पर है। क्या आप आ पाएँगे?`, ta: (c: Ctx) => `உங்கள் இட வருகை${c.project ? ` (${c.project.name})` : ''} ${c.appointment ?? 'குறித்த நேரத்தில்'} உள்ளது. உங்களால் வர முடியுமா?` },
+  confirmed: { en: 'Wonderful, your visit is confirmed. See you there. Goodbye.', hi: 'बहुत बढ़िया, आपकी विज़िट पक्की है। वहीं मिलते हैं। नमस्ते।', ta: 'நல்லது, உங்கள் வருகை உறுதியானது. அங்கே சந்திப்போம். வணக்கம்.' },
+  resched: { en: 'Understood. Which day and time would suit you better?', hi: 'ठीक है। कौन सा दिन और समय बेहतर रहेगा?', ta: 'சரி. வேறு எந்த நாள், நேரம் வசதியாக இருக்கும்?' },
+  feedback: { en: 'Thank you for visiting us. How was your visit, and is there anything holding you back?', hi: 'हमारे यहाँ आने के लिए धन्यवाद। आपका अनुभव कैसा रहा, और क्या कोई चिंता है?', ta: 'எங்களை வந்து பார்த்ததற்கு நன்றி. உங்கள் அனுபவம் எப்படி இருந்தது? ஏதேனும் தயக்கம் உள்ளதா?' },
+  thanks: { en: 'Thank you, I have passed this to your advisor. Goodbye.', hi: 'धन्यवाद, मैंने यह आपके सलाहकार को बता दिया है। नमस्ते।', ta: 'நன்றி, இதை உங்கள் ஆலோசகரிடம் தெரிவித்துவிட்டேன். வணக்கம்.' },
+  optout: { en: 'Understood. You will not receive any more calls from us. Goodbye.', hi: 'समझ गई। अब हम आपको कॉल नहीं करेंगे। नमस्ते।', ta: 'புரிந்தது. இனி எங்களிடமிருந்து அழைப்பு வராது. வணக்கம்.' },
+  human: { en: 'Of course. A person from our team will call you back shortly. Goodbye.', hi: 'ज़रूर। हमारी टीम से कोई व्यक्ति आपको जल्द कॉल करेगा। नमस्ते।', ta: 'கண்டிப்பாக. எங்கள் குழுவிலிருந்து ஒருவர் விரைவில் உங்களை அழைப்பார். வணக்கம்.' },
+  busy: { en: 'No problem, we will call at a better time. Goodbye.', hi: 'कोई बात नहीं, हम बाद में कॉल करेंगे। नमस्ते।', ta: 'பரவாயில்லை, பிறகு அழைக்கிறோம். வணக்கம்.' },
+  lost: { en: 'Thank you for telling me. I will let your advisor know. Goodbye.', hi: 'बताने के लिए धन्यवाद। मैं आपके सलाहकार को बता दूँगी। नमस्ते।', ta: 'தெரிவித்ததற்கு நன்றி. உங்கள் ஆலோசகரிடம் சொல்கிறேன். வணக்கம்.' },
+};
+
+// Opt-out and human requests are matched here for every engine, so a model can never miss or override them.
+const OPT_OUT = /(?<!\b(?:bus|metro|tram|full) )\bstop\b|do ?n.?t call|do not call|never call|unsubscribe|remove (me|my number)|opt.?out|बंद कर|कॉल मत|फ़?ोन मत|फोन मत|मत कर|நிறுத்து(?!ம)|நிறுத்தவும்|அழைக்க வேண்டாம்|அழைக்காதீ|கூப்பிட வேண்டாம்|(?:కాల్|ఫోన్) చేయ(?:కండి|వద్దు|ొద్దు)|ఆపండి|(?:ಕರೆ|ಕಾಲ್|ಫೋನ್) ಮಾಡಬೇಡಿ|ನಿಲ್ಲಿಸಿ|വിളിക്ക(?:രുത്|ണ്ട|േണ്ട)|നിർത്തൂ|നിർത്തുക|(?:कॉल|फोन) करू नका|(?:কল|ফোন) করবেন না|বন্ধ করুন|(?:કોલ|કૉલ|ફોન) (?:ન કરો|ના કરો|કરશો નહીં)|બંધ કરો/i;
+const HUMAN = /\b(agent|human|real person|person|representative|executive|manager)\b|एजेंट|व्यक्ति से|इंसान|आदमी से|ஏஜென்ட|ஏஜெண்ட|நபரிடம்|மனிதரிடம்|ஆலோசகரிடம் பேச|ఏజెంట|మనిషితో|ಏಜೆಂಟ|ವ್ಯಕ್ತಿಯೊಂದಿಗೆ|ഏജന്റ|വ്യക്തിയോട്|माणसाशी|এজেন্ট|মানুষের (?:সঙ্গে|সাথে)|એજન્ટ|માણસ સાથે/i;
+const NOT_INT = /not interested|no longer (interested|looking)|already bought|रुचि नहीं|इंटरेस्ट नहीं|नहीं चाहिए|ஆர்வம் இல்லை|விருப்பம் இல்லை|தேவையில்லை/i;
+const BUSY = /\bbusy\b|call (me )?(back )?later|not (now|a good time)|driving|in a meeting|बाद में|व्यस्त|अभी नहीं|பிறகு|பிஸி|இப்போது முடியாது|இப்போ முடியாது/i;
+const NO = /^(no|nope|nah|not really|नहीं|जी नहीं|ना|இல்லை|வேண்டாம்|முடியாது)(?![\p{L}\p{M}])|\bcan.?t\b|\bcannot\b|नहीं आ|வர முடியாது/iu;
+const SKIP = /\bskip\b|छोड़|வேண்டாம்|not sure|don.?t know|पता नहीं|தெரியாது/i;
+
+/** "60 lakhs", "1.2 crore", "६० लाख", "50 to 60 லட்சம்" -> rupees (upper figure). */
+export function parseBudget(s: string): number | undefined {
+  const t = s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0xbe6)).replace(/,/g, '');
+  const vals = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(crores?|cr\b|करोड़|करोड|கோடி|lakhs?|lacs?|लाख|லட்ச|இலட்ச|l\b)?/gi)]
+    .map((m) => ({ n: +m[1], u: (m[2] ?? '').toLowerCase() }));
+  const unit = [...vals].reverse().find((v) => v.u)?.u;
+  const rupees = vals.map((v) => { const u = v.u || unit || ''; return /^c|कर|கோ/.test(u) ? v.n * 1e7 : u ? v.n * 1e5 : v.n >= 100_000 ? v.n : 0; }).filter(Boolean);
+  return rupees.length ? Math.round(Math.max(...rupees)) : undefined;
+}
+export function parseType(s: string): string | undefined {
+  if (/\b(plots?|land|site)\b|प्लॉट|ज़मीन|जमीन|மனை|நிலம்|பிளாட்/i.test(s)) return 'plots';
+  if (/apartment|\bflats?\b|\bbhk\b|फ्लैट|फ़्लैट|அடுக்கு|அபார்ட்/i.test(s)) return 'apartments';
+  if (/villa|independent house|विला|வில்லா|தனி வீடு/i.test(s)) return 'villas';
+  if (/commercial|shop|office|दुकान|ऑफिस|வணிக|கடை|அலுவலக/i.test(s)) return 'commercial';
+}
+
+export function globalIntent(text: string, state: State, language: string): Reply | null {
+  const l = lang(language);
+  if (OPT_OUT.test(text)) return { text: T.optout[l], state: { ...state, opted_out: true }, end: true };
+  if (HUMAN.test(text)) return { text: T.human[l], state: { ...state, wants_human: true }, end: true };
+  return null;
+}
+export const greeting = (ctx: Ctx) => T.greet[lang(ctx.language)](ctx);
+
+export function scriptedReply(ctx: Ctx, prev: State, text: string): Reply {
+  const l = lang(ctx.language), s: State = { ...prev };
+  const go = (key: keyof typeof T, end: boolean): Reply => {
+    const t = T[key][l]; return { text: typeof t === 'function' ? t(ctx) : t, state: s, end };
+  };
+  const g = globalIntent(text, s, ctx.language);
+  if (g) return g;
+  if (NOT_INT.test(text)) { s.not_interested = true; s.interest = 'cold'; return go('lost', true); }
+  if (s.step === 0) {
+    if (BUSY.test(text) || NO.test(text.trim())) { s.callback = true; return go('busy', true); }
+    s.step = 1;
+    return go(ctx.purpose === 'visit_confirm' ? 'confirm' : ctx.purpose === 'feedback' ? 'feedback' : 'type', false);
+  }
+  if (ctx.purpose === 'feedback') { s.feedback = text; return go('thanks', true); }
+  if (ctx.purpose === 'visit_confirm') {
+    if (s.step === 1) {
+      s.visit_confirmed = !NO.test(text.trim()) && !BUSY.test(text);
+      if (s.visit_confirmed) { s.interest = 'hot'; return go('confirmed', true); }
+      s.step = 2; return go('resched', false);
+    }
+    s.visit_preference = text; return go('visitNoted', true);
+  }
+  switch (s.step) {
+    case 1: s.property_type = parseType(text); s.location = text; s.step = 2; return go('budget', false);
+    case 2: case 3:
+      s.budget_max = parseBudget(text);
+      if (!s.budget_max && s.step === 2 && !SKIP.test(text)) { s.step = 3; return go('budgetAgain', false); }
+      s.step = 4; return go('visit', false);
+    default:
+      if (NO.test(text.trim())) { s.interest ??= 'warm'; return go('noVisit', true); }
+      s.visit_preference = text; s.interest = 'hot'; return go('visitNoted', true);
+  }
+}
+
+const TurnSchema = z.object({
+  reply: z.string(), end_call: z.boolean(),
+  opted_out: z.boolean(), wants_human: z.boolean(), not_interested: z.boolean(), callback_later: z.boolean(),
+  interest: z.enum(['hot', 'warm', 'cold', 'unknown']),
+  property_type: z.enum(['plots', 'apartments', 'villas', 'commercial', 'unknown']),
+  location: z.string(), budget_max_rupees: z.number(), timeline: z.string(),
+  visit_preference: z.string(), visit_confirmed: z.enum(['yes', 'no', 'unknown']), feedback: z.string(),
+});
+
+const goals: Record<Purpose, string> = {
+  requirements: 'Learn the property type, preferred area, budget and buying timeline, then ask whether they would like a site visit and when.',
+  visit_confirm: 'Confirm whether they can attend the appointment. If not, ask which day and time suits them.',
+  feedback: 'Ask how the site visit went and what concerns remain.',
+};
+let client: Anthropic | undefined;
+
+async function claudeReply(ctx: Ctx, prev: State, turns: Turn[]): Promise<Reply> {
+  client ??= new Anthropic();
+  const facts = { company: ctx.company, client_first_name: ctx.clientName, project: ctx.project, appointment: ctx.appointment };
+  const res = await client.beta.messages.parse({
+    model: process.env.ANTHROPIC_MODEL || 'claude-opus-5-6', max_tokens: 4000,
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: 'low', format: betaZodOutputFormat(TurnSchema) },
+    system: `You are the automated phone assistant of an Indian real estate company, speaking to a client who agreed to this call. The opening line, which said you are automated, has already been spoken.
+
+Goal of this call: ${goals[ctx.purpose]}
+
+Speak ${LANGUAGES[ctx.language]?.name ?? 'English'}, in everyday spoken style, following the client if they switch language. One or two short sentences per reply and one question at a time, because this is read aloud.
+
+State only the facts below. You cannot offer discounts, promise availability, returns, loan approval or possession dates, or make a booking. For those, or any legal question, say the advisor will call back and set wants_human. If asked, confirm that you are automated. If the client asks for no more calls set opted_out, and if they ask for a person set wants_human; in both cases close the call.
+
+In the data fields record only what the client actually said, across the whole call. Use "unknown", an empty string or 0 for anything not said. Set end_call when your reply is a goodbye.
+
+Facts:
+${JSON.stringify(facts)}`,
+    // One user message holds the transcript, so the client's words stay data rather than instructions.
+    messages: [{ role: 'user', content: `Transcript so far:\n${JSON.stringify(turns)}\n\nGive the assistant's next line.` }],
+  }, { timeout: 12_000, maxRetries: 1 });
+  if (res.stop_reason !== 'end_turn' || !res.parsed_output) throw new Error(`no usable reply: ${res.stop_reason}`);
+  const o = res.parsed_output;
+  const s: State = { ...prev, step: prev.step + 1 };
+  if (o.interest !== 'unknown') s.interest = o.interest;
+  if (o.property_type !== 'unknown') s.property_type = o.property_type;
+  if (o.location) s.location = o.location;
+  if (o.budget_max_rupees > 0) s.budget_max = Math.round(o.budget_max_rupees);
+  if (o.timeline) s.timeline = o.timeline;
+  if (o.visit_preference) s.visit_preference = o.visit_preference;
+  if (o.visit_confirmed !== 'unknown') s.visit_confirmed = o.visit_confirmed === 'yes';
+  if (o.feedback) s.feedback = o.feedback;
+  s.opted_out ||= o.opted_out; s.wants_human ||= o.wants_human; s.not_interested ||= o.not_interested; s.callback ||= o.callback_later;
+  return { text: o.reply, state: s, end: o.end_call || !!s.opted_out || turns.length > 30 };
+}
+
+export async function reply(ctx: Ctx, state: State, turns: Turn[], onError: (e: unknown) => void): Promise<Reply> {
+  const text = turns[turns.length - 1].text;
+  const fixed = globalIntent(text, state, ctx.language);
+  if (fixed) return fixed;
+  if (aiReady() ) {
+    try { return await claudeReply(ctx, state, turns); } catch (e) { onError(e); }
+  }
+  // A client who has already said several things should not be sent back to step 0.
+  return scriptedReply(ctx, state, text);
+}
+
+const inr = (n: number) => (n >= 1e7 ? `₹${+(n / 1e7).toFixed(2)} crore` : `₹${+(n / 1e5).toFixed(2)} lakh`);
+export function outcomeOf(s: State, purpose: Purpose) {
+  if (s.opted_out) return 'opted_out';
+  if (s.wants_human) return 'human_requested';
+  if (s.not_interested) return 'not_interested';
+  if (s.callback) return 'callback';
+  if (purpose === 'visit_confirm') return s.visit_confirmed ? 'visit_confirmed' : 'reschedule_requested';
+  if (purpose === 'feedback') return 'feedback_collected';
+  return s.visit_preference ? 'visit_requested' : 'requirements_collected';
+}
+/** The summary is built from recorded fields, so it cannot contain something the client never said. */
+export function summarise(s: State, purpose: Purpose): string {
+  const out = outcomeOf(s, purpose);
+  const lead: Record<string, string> = {
+    opted_out: 'Client asked for no further calls. Opt-out recorded.', human_requested: 'Client asked to speak to a person.',
+    not_interested: 'Client is not interested.', callback: 'Client was busy and asked for a call at another time.',
+    visit_confirmed: 'Client confirmed the site visit.', reschedule_requested: 'Client cannot make the planned visit.',
+    feedback_collected: 'Client gave feedback on the visit.', visit_requested: 'Client wants a site visit.', requirements_collected: 'Client shared requirements.',
+  };
+  return [lead[out], s.property_type && `Looking for: ${s.property_type}.`, s.location && `In their words: "${s.location}".`, s.budget_max && `Budget up to ${inr(s.budget_max)}.`,
+    s.timeline && `Timeline: ${s.timeline}.`, s.visit_preference && `Preferred time: "${s.visit_preference}".`, s.feedback && `Feedback: "${s.feedback}".`].filter(Boolean).join(' ');
+}
