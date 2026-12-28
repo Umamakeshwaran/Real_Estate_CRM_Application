@@ -16,6 +16,8 @@ export async function openDb(url = process.env.DATABASE_URL, dataDir = '../data'
     for (const oid of NUMERIC) pg.types.setTypeParser(oid as any, Number);
     pg.types.setTypeParser(DATE as any, (v: string) => v);
     const pool = new pg.Pool({ connectionString: url, max: 10 });
+    // Without a listener, a dropped idle connection would stop the whole server.
+    pool.on('error', (e) => console.error('Database connection lost:', e.message));
     return {
       q: async (sql, params) => (await pool.query(sql, params as any[])).rows as any,
       async tx(fn) {

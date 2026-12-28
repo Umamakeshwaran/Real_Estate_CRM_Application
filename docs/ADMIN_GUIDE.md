@@ -13,7 +13,7 @@
 | Task | Where |
 |---|---|
 | A person leaves | Team, turn the account off, then reassign their leads from each lead |
-| Forgotten password | Team, open the person, set a new password |
+| Forgotten password | Team, open the person, New password. They are signed out everywhere |
 | Check who changed something | Settings, Audit log |
 | Client asks to stop calls | Lead, Opt out. Pending AI calls are cancelled |
 | Client asks to be erased | Lead, Erase personal details. Cannot be undone. Refused while a booking is live |

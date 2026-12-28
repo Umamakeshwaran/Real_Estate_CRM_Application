@@ -38,4 +38,5 @@ To start again with fresh demo data, stop the app, delete `data` and `storage`, 
 | [Compliance](docs/COMPLIANCE.md) | Indian calling, RERA, privacy and tax rules, with sources |
 | [Roadmap](docs/ROADMAP.md) | What is left, effort, expertise, **what we need from you** |
 | [Deployment](docs/DEPLOYMENT.md) | Production set-up, backups, checks |
+| [Runbook](docs/RUNBOOK.md) | Start, stop, daily checks, backups, incidents |
 | [Administrator guide](docs/ADMIN_GUIDE.md) | Day-to-day administration, loading layouts, connecting lead sources |

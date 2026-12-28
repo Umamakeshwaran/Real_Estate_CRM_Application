@@ -47,6 +47,7 @@ User=manai
 WorkingDirectory=/opt/manai
 ExecStart=/usr/bin/npm start
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
@@ -66,6 +67,7 @@ Run **one** copy of the server. The call scheduler and the sign-in limit live in
 
 - Back up the database with `pg_dump` and the storage folder daily, encrypted, to another location. Practise a restore every quarter.
 - To update: back up, `git pull`, `npm ci`, `npm run build`, restart. Database changes run at start-up and have no automatic undo, so going back means restoring the backup.
+- Follow the [runbook](RUNBOOK.md) for daily checks and incidents.
 - Watch `https://crm.yourcompany.in/api/health`, disk space and failed calls.
 
 ## Before going live

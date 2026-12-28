@@ -8,6 +8,7 @@ import { sets } from './crm.ts';
 const id = (r: any) => z.coerce.number().int().parse(r.params.id);
 const Member = z.object({ name: z.string().trim().min(2).max(120), email: z.email().transform((e) => e.toLowerCase()), phone: z.string().max(20).nullish(), role: z.enum(['admin', 'manager', 'agent']), branch_id: z.number().int().nullish(),
   languages: z.array(z.string().refine((l) => l in LANGUAGES)).min(1), rera_agent_no: z.string().max(80).nullish(), active: z.boolean().optional() });
+const Password = z.string().min(10, 'Use at least 10 characters').max(200);
 
 export async function adminRoutes(app: App, db: Db) {
   const { q } = db;
@@ -29,7 +30,7 @@ export async function adminRoutes(app: App, db: Db) {
   });
   app.post('/team', async (req, reply) => {
     need(req.user, 'admin');
-    const { password, ...b } = Member.extend({ password: z.string().min(10, 'Use at least 10 characters').max(200) }).parse(req.body);
+    const { password, ...b } = Member.extend({ password: Password }).parse(req.body);
     if (b.role !== 'admin' && !b.branch_id) throw bad('Choose a branch');
     const [u] = await q('INSERT INTO users (name,email,phone,role,branch_id,languages,rera_agent_no,password_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
       [b.name, b.email, b.phone || null, b.role, b.branch_id ?? null, b.languages, b.rera_agent_no || null, await hashPassword(password)]);
@@ -38,14 +39,15 @@ export async function adminRoutes(app: App, db: Db) {
   });
   app.patch('/team/:id', async (req) => {
     need(req.user, 'admin');
-    const uid = id(req), b = Member.partial().parse(req.body);
+    const uid = id(req), { password, ...b } = Member.partial().extend({ password: Password.optional() }).parse(req.body);
     if (uid === req.user.id && (b.active === false || (b.role && b.role !== 'admin'))) throw conflict('You cannot remove your own admin access');
-    const p: unknown[] = [uid], s = sets(b, p);
+    const p: unknown[] = [uid], s = sets({ ...b, password_hash: password && (await hashPassword(password)) }, p);
     if (!s) return { ok: true };
     await db.tx(async (t) => {
       if (!(await t(`UPDATE users SET ${s} WHERE id = $1 RETURNING id`, p)).length) throw notFound('User');
-      if (b.active === false) await t('DELETE FROM sessions WHERE user_id = $1', [uid]);
-      await audit(t, req.user.id, 'update', 'user', uid, b);
+      // A new password also signs the person out everywhere, in case the old one leaked.
+      if (b.active === false || password) await t('DELETE FROM sessions WHERE user_id = $1', [uid]);
+      await audit(t, req.user.id, password ? 'reset_password' : 'update', 'user', uid, b);
     });
     return { ok: true };
   });

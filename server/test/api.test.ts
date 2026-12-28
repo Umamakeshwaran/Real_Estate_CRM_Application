@@ -188,3 +188,15 @@ test('an approved layout can be loaded and its extent is worked out', async () =
   assert.deepEqual(got.layout.bounds, { w: 40, d: 20, cz: 4 }); assert.equal(got.units[0].price, 3_600_000);
   assert.equal((await call('admin', 'PATCH', url, { layout: { roads: [{ x: 0, z: 0, w: -1, d: 8 }] } })).status, 400);
 });
+
+test('an administrator can reset a password, which signs that person out', async () => {
+  const { id } = (await call('admin', 'POST', '/team', { name: 'Reset Me', email: 'reset@demo.manai.test', role: 'agent', branch_id: 1, languages: ['en'], password: 'first-password' })).body;
+  const login = (password: string) => app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'reset@demo.manai.test', password } });
+  jar.reset = (await login('first-password')).cookies[0].value;
+  assert.equal((await call('chennai.manager', 'PATCH', `/team/${id}`, { password: 'second-password' })).status, 403);
+  assert.equal((await call('admin', 'PATCH', `/team/${id}`, { password: 'short' })).status, 400);
+  assert.equal((await call('admin', 'PATCH', `/team/${id}`, { password: 'second-password' })).status, 200);
+  assert.equal((await call('reset', 'GET', '/leads')).status, 401);
+  assert.equal((await login('first-password')).statusCode, 401); assert.equal((await login('second-password')).statusCode, 200);
+  assert.ok(!JSON.stringify(await db.q('SELECT detail FROM audit_log')).includes('second-password'));
+});
