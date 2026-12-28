@@ -148,6 +148,6 @@ INSERT INTO stages (key,name,position,kind) VALUES
 INSERT INTO lead_sources (key,name) VALUES
  ('website','Website'),('ads','Advertisement'),('whatsapp','WhatsApp'),('call','Phone call'),('manual','Walk-in / manual'),('referral','Referral');
 INSERT INTO settings (key,value) VALUES
- ('company','{"name":"Manai Estates","tagline":"Every plot, every promise, on record"}'),
+ ('company','{"name":"Uyron RealtyFlow","tagline":"Every plot, every promise, on record"}'),
  ('calling','{"mode":"simulated","window_start":10,"window_end":19,"max_attempts_7d":3,"a2p_declared":false,"a2p_declared_on":null,"dlt_entity_id":"","cli_promotional":"","cli_service":"","notice_version":"v1"}'),
  ('booking','{"hold_hours":48}');

@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import type { Purpose } from './compliance.ts';
+import { digits } from './numbers.ts';
 
 export const LANGUAGES: Record<string, { name: string; scripted: boolean }> = {
   en: { name: 'English', scripted: true }, hi: { name: 'हिन्दी', scripted: true }, ta: { name: 'தமிழ்', scripted: true },
@@ -49,20 +50,27 @@ const T = {
 };
 
 // Opt-out and human requests are matched here for every engine, so a model can never miss or override them.
-const OPT_OUT = /(?<!\b(?:bus|metro|tram|full) )\bstop\b|do ?n.?t call|do not call|never call|unsubscribe|remove (me|my number)|opt.?out|बंद कर|कॉल मत|फ़?ोन मत|फोन मत|मत कर|நிறுத்து(?!ம)|நிறுத்தவும்|அழைக்க வேண்டாம்|அழைக்காதீ|கூப்பிட வேண்டாம்|(?:కాల్|ఫోన్) చేయ(?:కండి|వద్దు|ొద్దు)|ఆపండి|(?:ಕರೆ|ಕಾಲ್|ಫೋನ್) ಮಾಡಬೇಡಿ|ನಿಲ್ಲಿಸಿ|വിളിക്ക(?:രുത്|ണ്ട|േണ്ട)|നിർത്തൂ|നിർത്തുക|(?:कॉल|फोन) करू नका|(?:কল|ফোন) করবেন না|বন্ধ করুন|(?:કોલ|કૉલ|ફોન) (?:ન કરો|ના કરો|કરશો નહીં)|બંધ કરો/i;
+const OPT_OUT = /(?<!\b(?:bus|metro|tram|full) )\bstop\b|do ?n.?t call|do not call|never call|unsubscribe|remove (me|my number)|opt.?out|बंद कर|कॉल मत|फ़?ोन मत|फोन मत|मत कर|நிறுத்து(?!ம)|நிறுத்தவும்|அழைக்க வேண்டாம்|அழைக்காதீ|கூப்பிட வேண்டாம்|(?:அழைக்க|கூப்பிட) வேணாம்|(?:அழைக்கா|கூப்பிடா)த[ீிே]|(?:கால்|போன்|ஃபோன்|call|phone|தொந்தரவு)\S*\s+(?:\S+\s+)?(?:பண்ணாத[ீிே]|செய்யாத[ீிே]|(?:பண்ண|செய்ய) (?:வேண்டாம்|வேணாம்))|(?:कॉल|फ़?ोन) (?:न|ना|नहीं) (?:करें|करो|करना|करिए|कीजिए)|(?:కాల్|ఫోన్) చేయ(?:కండి|వద్దు|ొద్దు)|ఆపండి|(?:ಕರೆ|ಕಾಲ್|ಫೋನ್) ಮಾಡಬೇಡಿ|ನಿಲ್ಲಿಸಿ|വിളിക്ക(?:രുത്|ണ്ട|േണ്ട)|നിർത്തൂ|നിർത്തുക|(?:कॉल|फोन) करू नका|(?:কল|ফোন) করবেন না|বন্ধ করুন|(?:કોલ|કૉલ|ફોન) (?:ન કરો|ના કરો|કરશો નહીં)|બંધ કરો/i;
 const HUMAN = /\b(agent|human|real person|person|representative|executive|manager)\b|एजेंट|व्यक्ति से|इंसान|आदमी से|ஏஜென்ட|ஏஜெண்ட|நபரிடம்|மனிதரிடம்|ஆலோசகரிடம் பேச|ఏజెంట|మనిషితో|ಏಜೆಂಟ|ವ್ಯಕ್ತಿಯೊಂದಿಗೆ|ഏജന്റ|വ്യക്തിയോട്|माणसाशी|এজেন্ট|মানুষের (?:সঙ্গে|সাথে)|એજન્ટ|માણસ સાથે/i;
 const NOT_INT = /not interested|no longer (interested|looking)|already bought|रुचि नहीं|इंटरेस्ट नहीं|नहीं चाहिए|ஆர்வம் இல்லை|விருப்பம் இல்லை|தேவையில்லை/i;
 const BUSY = /\bbusy\b|call (me )?(back )?later|not (now|a good time)|driving|in a meeting|बाद में|व्यस्त|अभी नहीं|பிறகு|பிஸி|இப்போது முடியாது|இப்போ முடியாது/i;
 const NO = /^(no|nope|nah|not really|नहीं|जी नहीं|ना|இல்லை|வேண்டாம்|முடியாது)(?![\p{L}\p{M}])|\bcan.?t\b|\bcannot\b|नहीं आ|வர முடியாது/iu;
 const SKIP = /\bskip\b|छोड़|வேண்டாம்|not sure|don.?t know|पता नहीं|தெரியாது/i;
 
-/** "60 lakhs", "1.2 crore", "६० लाख", "50 to 60 லட்சம்" -> rupees (upper figure). */
+/** "60 lakhs", "seventy lakhs", "सवा करोड़", "50 to 60 லட்சம்" -> rupees (upper figure). */
 export function parseBudget(s: string): number | undefined {
-  const t = s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0xbe6)).replace(/,/g, '');
-  const vals = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(crores?|cr\b|करोड़|करोड|கோடி|lakhs?|lacs?|लाख|லட்ச|இலட்ச|l\b)?/gi)]
-    .map((m) => ({ n: +m[1], u: (m[2] ?? '').toLowerCase() }));
+  const t = digits(s);
+  const vals = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(crores?|cr\b|करोड|கோடி|lakhs?|lacs?|लाख|லட்ச|இலட்ச|l\b)?/g)]
+    .map((m) => ({ n: +m[1], u: m[2] ?? '', from: m.index, to: m.index + m[0].length }));
   const unit = [...vals].reverse().find((v) => v.u)?.u;
-  const rupees = vals.map((v) => { const u = v.u || unit || ''; return /^c|कर|கோ/.test(u) ? v.n * 1e7 : u ? v.n * 1e5 : v.n >= 100_000 ? v.n : 0; }).filter(Boolean);
+  const crore = (u: string) => /^c|कर|கோ/.test(u);
+  const rupees = vals.map((v, i) => {
+    const u = v.u || unit || '', prev = vals[i - 1];
+    if (!u) return v.n >= 100_000 ? v.n : 0;
+    // "one crore twenty lakhs" is one amount; "1 crore or 80 lakhs" is two.
+    const joined = prev && crore(prev.u) && v.u && !crore(v.u) && v.n < 100 && /^(?:யே|யும்)?\s*(?:and|और)?\s*$/.test(t.slice(prev.to, v.from));
+    return v.n * (crore(u) ? 1e7 : 1e5) + (joined ? prev.n * 1e7 : 0);
+  }).filter(Boolean);
   return rupees.length ? Math.round(Math.max(...rupees)) : undefined;
 }
 export function parseType(s: string): string | undefined {
@@ -74,6 +82,7 @@ export function parseType(s: string): string | undefined {
 
 export function globalIntent(text: string, state: State, language: string): Reply | null {
   const l = lang(language);
+  text = text.normalize('NFC');
   if (OPT_OUT.test(text)) return { text: T.optout[l], state: { ...state, opted_out: true }, end: true };
   if (HUMAN.test(text)) return { text: T.human[l], state: { ...state, wants_human: true }, end: true };
   return null;

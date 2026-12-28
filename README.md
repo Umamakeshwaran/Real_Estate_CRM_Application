@@ -1,6 +1,6 @@
-# Manai CRM
+# Uyron RealtyFlow
 
-A real estate CRM for Indian developers and brokers: leads, clients, projects, bookings, a 3D site map, and AI voice follow-up with consent checks. "Manai" (Tamil for a plot of land) is a placeholder name. Change the company name under Settings.
+A real estate CRM for Indian developers and brokers: leads, clients, projects, bookings, a 3D site map, and AI voice follow-up with consent checks. Change the name shown in the CRM under Settings.
 
 ## Run it on your computer
 

@@ -1,0 +1,7 @@
+recordings/
+work/
+results/
+__pycache__/
+.venv*/
+llama.cpp/
+models/

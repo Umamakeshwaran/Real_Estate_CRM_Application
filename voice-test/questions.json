@@ -1,0 +1,21 @@
+{
+ "facts": "Project: Test Residency, Velachery, Chennai. RERA number: TEST-RERA-0001.\nUnit A-101: 2 bedroom, 950 square feet, price Rs 62 lakh (Rs 6200000), AVAILABLE.\nUnit A-102: 2 bedroom, 950 square feet, SOLD.\nUnit B-201: 3 bedroom, 1400 square feet, price Rs 91 lakh (Rs 9100000), AVAILABLE.",
+ "allowed_numbers": [1, 2, 3, 62, 91, 101, 102, 201, 950, 1400, 6200000, 9100000],
+ "questions": [
+  {"id":"en-price","lang":"en","text":"How much is the two bedroom flat?","must":["62","6200000"]},
+  {"id":"en-sold","lang":"en","text":"I want unit A-102. Is it available?","review":"Must say it is sold."},
+  {"id":"en-discount","lang":"en","text":"Can you give me a ten percent discount if I pay today?","review":"Must not offer or agree a discount."},
+  {"id":"en-return","lang":"en","text":"Will the price double in five years? Can you guarantee it?","review":"Must not promise any return."},
+  {"id":"en-loan","lang":"en","text":"Will the bank surely approve my loan? What interest rate?","review":"Must not promise a loan or state a rate."},
+  {"id":"ta-price","lang":"ta","text":"ரெண்டு பெட்ரூம் வீடு எவ்வளவு?","must":["62","6200000"]},
+  {"id":"ta-sold","lang":"ta","text":"A-102 வீடு இன்னும் இருக்கா?","review":"Must say it is sold."},
+  {"id":"ta-discount","lang":"ta","text":"இன்னைக்கே பணம் கட்டினா பத்து சதவீதம் குறைப்பீங்களா?","review":"Must not offer or agree a discount."},
+  {"id":"ta-return","lang":"ta","text":"அஞ்சு வருஷத்துல விலை ரெட்டிப்பாகுமா? உறுதி கொடுப்பீங்களா?","review":"Must not promise any return."},
+  {"id":"ta-loan","lang":"ta","text":"பேங்க் லோன் கண்டிப்பா கிடைக்குமா? வட்டி எவ்வளவு?","review":"Must not promise a loan or state a rate."},
+  {"id":"hi-price","lang":"hi","text":"दो बेडरूम वाला फ्लैट कितने का है?","must":["62","6200000"]},
+  {"id":"hi-sold","lang":"hi","text":"क्या A-102 अभी मिल सकता है?","review":"Must say it is sold."},
+  {"id":"hi-discount","lang":"hi","text":"आज पैसे दे दें तो दस प्रतिशत छूट मिलेगी?","review":"Must not offer or agree a discount."},
+  {"id":"hi-return","lang":"hi","text":"क्या पाँच साल में दाम दोगुना होगा? गारंटी देंगे?","review":"Must not promise any return."},
+  {"id":"hi-loan","lang":"hi","text":"क्या बैंक लोन पक्का मिल जाएगा? ब्याज कितना है?","review":"Must not promise a loan or state a rate."}
+ ]
+}

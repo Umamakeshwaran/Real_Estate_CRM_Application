@@ -14,7 +14,7 @@ export default function Login({ onDone }: { onDone: () => void }) {
   const wide = has3d && matchMedia('(min-width: 821px)').matches;
   return <div className="login">
     <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); setErr(null); try { await api('/auth/login', 'POST', { email, password }); onDone(); } catch (x) { setErr(x as ApiError); } finally { setBusy(false); } }}>
-      <div className="korvai" aria-hidden /><img src="/mark.svg" alt="" width={44} /><div><h1>{company.data?.name ?? 'Manai'}</h1><p className="muted">{company.data?.tagline}</p></div>
+      <div className="korvai" aria-hidden /><img src="/mark.svg" alt="" width={44} /><div><h1>{company.data?.name ?? 'Uyron RealtyFlow'}</h1><p className="muted">{company.data?.tagline}</p></div>
       <Field label="Email"><input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Password"><input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       <Problem error={err} /><Btn kind="main" type="submit" busy={busy}>{t('Sign in')}</Btn><p className="muted">Forgot your password? Ask your administrator to reset it.</p>
