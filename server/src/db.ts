@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { PGlite } from '@electric-sql/pglite';
+import { applyMigrations } from './migrate.ts';
 
 export type Q = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
 export interface Db { q: Q; tx<T>(fn: (q: Q) => Promise<T>): Promise<T>; close(): Promise<void> }
@@ -45,14 +46,6 @@ export async function openDb(url = process.env.DATABASE_URL, dataDir = '../data'
 
 export async function migrate(db: Db) {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
-  await db.q('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
-  const done = new Set((await db.q('SELECT name FROM schema_migrations')).map((r) => r.name));
-  for (const f of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
-    if (done.has(f)) continue;
-    const statements = (await readFile(path.join(dir, f), 'utf8')).replace(/^\s*--.*$/gm, '').split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean);
-    await db.tx(async (q) => {
-      for (const s of statements) await q(s);
-      await q('INSERT INTO schema_migrations (name) VALUES ($1)', [f]);
-    });
-  }
+  const names = (await readdir(dir)).filter((f) => f.endsWith('.sql'));
+  await applyMigrations(db, await Promise.all(names.map(async (f): Promise<[string, string]> => [f, await readFile(path.join(dir, f), 'utf8')])));
 }

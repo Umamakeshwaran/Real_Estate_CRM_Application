@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Db } from '../db.ts';
 import type { App } from '../app.ts';
 import { addConsent, createLead } from '../leads.ts';
-import { audit, bad, clientFor, conflict, HttpError, istParts, leadFor, log, need, notFound, scope, setting, type User } from '../lib.ts';
+import { audit, bad, clientFor, conflict, DAY, HttpError, istParts, leadFor, log, need, notFound, scope, setting, type User } from '../lib.ts';
 import { LANGUAGES, aiReady } from '../dialogue.ts';
 import { optOut } from '../voice.ts';
 
@@ -13,6 +13,7 @@ const Fields = {
   preferred_location: z.string().max(300).nullish(), budget_min: money, budget_max: money, requirements: z.string().max(4000).nullish(), timeline: z.string().max(200).nullish(),
   interest: z.enum(['hot', 'warm', 'cold']).nullish(),
 };
+const IST = 330 * 60_000;
 const NEXT = `(SELECT min(f.due_at) FROM followups f WHERE f.lead_id = l.id AND f.status = 'pending') next_followup`;
 
 /** Builds "a = $2, b = $3" from validated keys only. */
@@ -34,7 +35,7 @@ export async function crmRoutes(app: App, db: Db) {
       q(`SELECT id,name,role,branch_id FROM users WHERE active AND ($1::int IS NULL OR branch_id = $1 OR role = 'admin') ORDER BY name`, [u.role === 'admin' ? null : u.branch_id]),
       setting(q, 'company'), setting(q, 'calling'),
     ]);
-    return { me: u, stages, sources, branches, projects, users, company, voice: { mode: calling.mode, ai: aiReady(), languages: Object.entries(LANGUAGES).map(([key, l]) => ({ key, ...l })) } };
+    return { me: u, max_upload_mb: Number(process.env.MAX_UPLOAD_MB) || null, stages, sources, branches, projects, users, company, voice: { mode: calling.mode, ai: aiReady(), languages: Object.entries(LANGUAGES).map(([key, l]) => ({ key, ...l })) } };
   });
 
   app.get('/dashboard', async (req) => {
@@ -51,15 +52,18 @@ export async function crmRoutes(app: App, db: Db) {
         count(*) FILTER (WHERE b.status IN ('agreement','registered'))::int sales, COALESCE(sum(b.price) FILTER (WHERE b.status IN ('agreement','registered')),0) sales_value,
         count(*) FILTER (WHERE b.status = 'hold')::int holds
       FROM bookings b JOIN leads l ON l.id = b.lead_id WHERE ${s}`, p);
-    const [pipeline, sources, trend, today] = await Promise.all([
+    // Twelve weeks, each starting on a Monday in India.
+    const ist = new Date(Date.now() + IST), monday = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - ((ist.getUTCDay() + 6) % 7)) - IST;
+    const weeks = Array.from({ length: 12 }, (_, i) => new Date(monday - (11 - i) * 7 * DAY)), wp = [...p, weeks[0]];
+    const [pipeline, sources, recent, today] = await Promise.all([
       q(`SELECT st.key, st.name, st.kind, count(l.id)::int n, COALESCE(sum(l.budget_max),0) value FROM stages st LEFT JOIN leads l ON l.stage_key = st.key AND ${s} WHERE st.active GROUP BY st.key ORDER BY st.position`, p),
-      q(`SELECT so.name, count(*)::int n FROM leads l JOIN lead_sources so ON so.key = l.source_key WHERE ${s} GROUP BY so.name ORDER BY n DESC`, p),
-      q(`SELECT to_char(w, 'YYYY-MM-DD') week, (SELECT count(*)::int FROM leads l WHERE ${s} AND l.created_at >= w AND l.created_at < w + interval '7 days') n
-         FROM generate_series(date_trunc('week', now()) - interval '11 weeks', date_trunc('week', now()), interval '1 week') w ORDER BY w`, p),
+      q(`SELECT so.name, count(*)::int n FROM leads l JOIN lead_sources so ON so.key = l.source_key WHERE ${s} GROUP BY so.name ORDER BY n DESC, so.name`, p),
+      q<{ created_at: Date }>(`SELECT l.created_at FROM leads l WHERE ${s} AND l.created_at >= $${wp.length}`, wp),
       q(`SELECT f.id, f.kind, f.title, f.due_at, f.client_confirmed, f.lead_id, c.name client_name, c.phone, u.name agent, pr.name project
          FROM followups f JOIN leads l ON l.id = f.lead_id JOIN clients c ON c.id = l.client_id LEFT JOIN users u ON u.id = f.assigned_to LEFT JOIN projects pr ON pr.id = l.project_id
-         WHERE ${s} AND f.status = 'pending' AND f.due_at < now() + interval '36 hours' ORDER BY f.due_at LIMIT 12`, p),
+         WHERE ${s} AND f.status = 'pending' AND f.due_at < now() + interval '36 hours' ORDER BY f.due_at, f.id LIMIT 12`, p),
     ]);
+    const trend = weeks.map((w) => ({ week: istParts(w).date, n: recent.filter((r) => +r.created_at >= +w && +r.created_at < +w + 7 * DAY).length }));
     return { kpi: { ...k, ...f, ...b }, pipeline, sources, trend, today };
   });
 
@@ -103,7 +107,7 @@ export async function crmRoutes(app: App, db: Db) {
     const [client, activities, followups, bookings, calls, consents] = await Promise.all([
       q('SELECT * FROM clients WHERE id = $1', [lead.client_id]).then((r) => r[0]),
       q('SELECT a.id, a.kind, a.body, a.meta, a.created_at, u.name user_name FROM activities a LEFT JOIN users u ON u.id = a.user_id WHERE a.lead_id = $1 ORDER BY a.created_at DESC, a.id DESC LIMIT 200', [lead.id]),
-      q('SELECT f.*, u.name agent FROM followups f LEFT JOIN users u ON u.id = f.assigned_to WHERE f.lead_id = $1 ORDER BY (f.status = \'pending\') DESC, f.due_at', [lead.id]),
+      q('SELECT f.*, u.name agent FROM followups f LEFT JOIN users u ON u.id = f.assigned_to WHERE f.lead_id = $1 ORDER BY (f.status = \'pending\') DESC, f.due_at, f.id', [lead.id]),
       q('SELECT b.id, b.status, b.price, un.code, p.name project FROM bookings b JOIN units un ON un.id = b.unit_id JOIN projects p ON p.id = un.project_id WHERE b.lead_id = $1 ORDER BY b.id DESC', [lead.id]),
       q('SELECT id, purpose, language, mode, status, scheduled_at, outcome, summary, block_reason FROM voice_calls WHERE lead_id = $1 ORDER BY scheduled_at DESC', [lead.id]),
       q('SELECT id, channel, basis, origin, evidence, dlt_ref, obtained_at, expires_at, revoked_at FROM consents WHERE client_id = $1 ORDER BY id DESC', [lead.client_id]),
@@ -164,9 +168,8 @@ export async function crmRoutes(app: App, db: Db) {
     const p: unknown[] = [`%${f.q.replace(/[%_\\]/g, '\\$&')}%`], s = scope(req.user, p);
     const where = `c.erased_at IS NULL AND (c.name ILIKE $1 OR c.phone LIKE $1 OR c.city ILIKE $1) AND EXISTS (SELECT 1 FROM leads l WHERE l.client_id = c.id AND ${s})`;
     const [{ total }] = await q(`SELECT count(*)::int total FROM clients c WHERE ${where}`, p);
-    const rows = await q(`SELECT c.id, c.name, c.phone, c.city, c.language, c.opted_out_at IS NOT NULL opted_out, x.id lead_id, x.stage_key, x.agent, x.budget_max, x.property_type, x.preferred_location, x.next_followup, x.last_activity
-      FROM clients c JOIN LATERAL (SELECT l.id, l.stage_key, u.name agent, l.budget_max, l.property_type, l.preferred_location, ${NEXT}, (SELECT max(a.created_at) FROM activities a WHERE a.lead_id = l.id) last_activity
-        FROM leads l LEFT JOIN users u ON u.id = l.assigned_to WHERE l.client_id = c.id AND ${s} ORDER BY l.updated_at DESC LIMIT 1) x ON true WHERE ${where} ORDER BY c.name LIMIT 50 OFFSET ${(f.page - 1) * 50}`, p);
+    const rows = await q(`SELECT c.id, c.name, c.phone, c.city, c.language, c.opted_out_at IS NOT NULL opted_out, l.id lead_id, l.stage_key, u.name agent, l.budget_max, l.property_type, l.preferred_location, ${NEXT}, (SELECT max(a.created_at) FROM activities a WHERE a.lead_id = l.id) last_activity
+      FROM clients c JOIN leads l ON l.id = (SELECT m.id FROM leads m WHERE m.client_id = c.id AND ${s.replace('l.', 'm.')} ORDER BY m.updated_at DESC, m.id DESC LIMIT 1) LEFT JOIN users u ON u.id = l.assigned_to WHERE ${where} ORDER BY c.name, c.id LIMIT 50 OFFSET ${(f.page - 1) * 50}`, p);
     return { total, rows };
   });
   app.patch('/clients/:id', async (req) => {
@@ -216,7 +219,7 @@ export async function crmRoutes(app: App, db: Db) {
     if (f.status !== 'all') { p.push(f.status); w.push(`f.status = $${p.length}`); }
     if (f.agent) { p.push(f.agent); w.push(`f.assigned_to = $${p.length}`); }
     return q(`SELECT f.*, c.name client_name, c.phone, l.stage_key, u.name agent, pr.name project FROM followups f JOIN leads l ON l.id = f.lead_id JOIN clients c ON c.id = l.client_id
-      LEFT JOIN users u ON u.id = f.assigned_to LEFT JOIN projects pr ON pr.id = l.project_id WHERE ${w.join(' AND ')} ORDER BY f.due_at ${f.status === 'pending' ? 'ASC' : 'DESC'} LIMIT 300`, p);
+      LEFT JOIN users u ON u.id = f.assigned_to LEFT JOIN projects pr ON pr.id = l.project_id WHERE ${w.join(' AND ')} ORDER BY f.due_at ${f.status === 'pending' ? 'ASC' : 'DESC'}, f.id LIMIT 300`, p);
   });
   app.post('/followups', async (req, reply) => {
     const b = z.object({ lead_id: z.number().int(), kind: z.enum(['call', 'reminder', 'meeting', 'site_visit']), title: z.string().trim().min(1, 'Give it a title').max(200), due_at: z.coerce.date() }).parse(req.body);
@@ -257,20 +260,22 @@ export async function crmRoutes(app: App, db: Db) {
     if (r.from > r.to) throw bad('The start date is after the end date');
     return r;
   };
-  const between = (col: string, a: number) => `${col} >= ($${a}::date::timestamp AT TIME ZONE 'Asia/Kolkata') AND ${col} < (($${a + 1}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+  // Whole days in India, as instants.
+  const span = (r: { from: string; to: string }): unknown[] => [new Date(`${r.from}T00:00:00+05:30`), new Date(+new Date(`${r.to}T00:00:00+05:30`) + DAY)];
+  const between = (col: string, a: number) => `${col} >= $${a} AND ${col} < $${a + 1}`;
   app.get('/reports', async (req) => {
-    const { from, to } = range(req), p: unknown[] = [from, to], s = scope(req.user, p);
+    const { from, to } = range(req), p = span({ from, to }), s = scope(req.user, p);
     const lin = `${s} AND ${between('l.created_at', 1)}`, bin = `${s} AND ${between('b.booked_at', 1)} AND b.status IN ('booked','agreement','registered')`;
     const has = `EXISTS (SELECT 1 FROM bookings b WHERE b.lead_id = l.id AND b.status IN ('booked','agreement','registered'))`;
     const visited = `EXISTS (SELECT 1 FROM followups f WHERE f.lead_id = l.id AND f.kind = 'site_visit' AND f.status = 'done')`;
     const contacted = `EXISTS (SELECT 1 FROM activities a WHERE a.lead_id = l.id AND a.kind IN ('call','whatsapp','email','meeting','site_visit','ai_call','followup'))`;
     const [conv, sources, agents, sales, byProject] = await Promise.all([
       q(`SELECT count(*)::int leads, count(*) FILTER (WHERE ${contacted})::int contacted, count(*) FILTER (WHERE ${visited})::int visited, count(*) FILTER (WHERE ${has})::int booked FROM leads l WHERE ${lin}`, p),
-      q(`SELECT so.name, count(*)::int leads, count(*) FILTER (WHERE ${visited})::int visited, count(*) FILTER (WHERE ${has})::int booked FROM leads l JOIN lead_sources so ON so.key = l.source_key WHERE ${lin} GROUP BY so.name ORDER BY leads DESC`, p),
+      q(`SELECT so.name, count(*)::int leads, count(*) FILTER (WHERE ${visited})::int visited, count(*) FILTER (WHERE ${has})::int booked FROM leads l JOIN lead_sources so ON so.key = l.source_key WHERE ${lin} GROUP BY so.name ORDER BY leads DESC, so.name`, p),
       q(`SELECT u.id, u.name, br.name branch, x.leads, x.visited, x.booked, COALESCE(y.value,0) value, y.n bookings, (SELECT count(*)::int FROM followups f WHERE f.assigned_to = u.id AND f.status = 'pending' AND f.due_at < now()) overdue
          FROM (SELECT l.assigned_to, count(*)::int leads, count(*) FILTER (WHERE ${visited})::int visited, count(*) FILTER (WHERE ${has})::int booked FROM leads l WHERE ${lin} GROUP BY 1) x
          JOIN users u ON u.id = x.assigned_to LEFT JOIN branches br ON br.id = u.branch_id
-         LEFT JOIN (SELECT b.agent_id, sum(b.price) value, count(*)::int n FROM bookings b JOIN leads l ON l.id = b.lead_id WHERE ${bin} GROUP BY 1) y ON y.agent_id = u.id ORDER BY value DESC, booked DESC`, p),
+         LEFT JOIN (SELECT b.agent_id, sum(b.price) value, count(*)::int n FROM bookings b JOIN leads l ON l.id = b.lead_id WHERE ${bin} GROUP BY 1) y ON y.agent_id = u.id ORDER BY value DESC, booked DESC, u.id`, p),
       q(`SELECT to_char(b.booked_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS month, count(*)::int n, sum(b.price) value FROM bookings b JOIN leads l ON l.id = b.lead_id WHERE ${bin} GROUP BY 1 ORDER BY 1`, p),
       q(`SELECT pr.name, count(*)::int n, sum(b.price) value FROM bookings b JOIN leads l ON l.id = b.lead_id JOIN units un ON un.id = b.unit_id JOIN projects pr ON pr.id = un.project_id WHERE ${bin} GROUP BY 1 ORDER BY 3 DESC`, p),
     ]);
@@ -278,7 +283,7 @@ export async function crmRoutes(app: App, db: Db) {
   });
   app.get('/reports/leads.csv', async (req, reply) => {
     need(req.user, 'admin', 'manager');
-    const { from, to } = range(req), p: unknown[] = [from, to], s = scope(req.user, p);
+    const { from, to } = range(req), p = span({ from, to }), s = scope(req.user, p);
     const rows = await q(`SELECT l.id, c.name client, c.phone, so.name source, st.name stage, pr.name project, u.name agent, l.budget_max, l.preferred_location, to_char(l.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') created
       FROM leads l JOIN clients c ON c.id = l.client_id JOIN lead_sources so ON so.key = l.source_key JOIN stages st ON st.key = l.stage_key LEFT JOIN projects pr ON pr.id = l.project_id LEFT JOIN users u ON u.id = l.assigned_to
       WHERE ${s} AND ${between('l.created_at', 1)} ORDER BY l.id`, p);

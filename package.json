@@ -16,7 +16,12 @@
     "test": "npm test -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "build": "npm run build -w web",
-    "start": "npm start -w server"
+    "start": "npm start -w server",
+    "backup": "npm run backup -w server",
+    "cf:dev": "npm run build && wrangler dev",
+    "cf:deploy": "npm run typecheck && npm test && npm run build && wrangler deploy",
+    "cf:backup": "npm run cf:backup -w server",
+    "cf:load": "npm run cf:load -w server --"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

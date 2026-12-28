@@ -48,7 +48,7 @@ export const voiceRoutes = {
     app.get('/voice-calls', async (req) => {
       const p: unknown[] = [], s = scope(req.user, p);
       return q(`SELECT v.id, v.lead_id, v.purpose, v.language, v.mode, v.status, v.scheduled_at, v.outcome, v.summary, v.block_reason, c.name client_name, c.phone, u.name agent
-        FROM voice_calls v JOIN leads l ON l.id = v.lead_id JOIN clients c ON c.id = l.client_id LEFT JOIN users u ON u.id = l.assigned_to WHERE ${s} ORDER BY v.scheduled_at DESC LIMIT 200`, p);
+        FROM voice_calls v JOIN leads l ON l.id = v.lead_id JOIN clients c ON c.id = l.client_id LEFT JOIN users u ON u.id = l.assigned_to WHERE ${s} ORDER BY v.scheduled_at DESC, v.id DESC LIMIT 200`, p);
     });
     app.get('/voice-calls/:id', async (req) => {
       const c = await callFor(req), lead = await leadFor(q, req.user, c.lead_id);

@@ -124,6 +124,6 @@ export async function projectRoutes(app: App, db: Db) {
   app.get('/media/:id', async (req, reply) => {
     const [m] = await q('SELECT * FROM media WHERE id = $1', [id(req)]);
     if (!m) throw notFound('File');
-    return reply.type(m.mime).header('cache-control', 'private, max-age=86400').send(read(m.storage_key));
+    return reply.type(m.mime).header('cache-control', 'private, max-age=86400').send(await read(m.storage_key));
   });
 }

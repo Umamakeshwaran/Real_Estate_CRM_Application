@@ -1,5 +1,7 @@
 # Runbook
 
+> This runbook covers the CRM on your own server with PostgreSQL. For the CRM on Cloudflare, use [CLOUDFLARE.md](CLOUDFLARE.md) to start, back up, restore and update.
+
 How to keep the CRM running and what to do when something breaks. For first-time set-up see [Deployment](DEPLOYMENT.md); for tasks inside the app see the [administrator guide](ADMIN_GUIDE.md).
 
 Commands assume the set-up in the deployment guide: a Linux server, code in `/opt/manai`, uploads in `/var/lib/manai`, a service called `manai`. In the examples, `$DATABASE_URL` is the value from `.env`; load it into your shell with:

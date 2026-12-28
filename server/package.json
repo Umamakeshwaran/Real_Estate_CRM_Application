@@ -8,6 +8,9 @@
     "start": "tsx --env-file-if-exists=../.env src/index.ts",
     "seed": "tsx --env-file-if-exists=../.env src/seed.ts",
     "create-admin": "tsx --env-file-if-exists=../.env src/create-admin.ts",
+    "backup": "tsx --env-file-if-exists=../.env src/backup.ts",
+    "cf:load": "tsx --env-file=../.env.cloudflare src/cloudflare-data.ts load",
+    "cf:backup": "tsx --env-file=../.env.cloudflare src/cloudflare-data.ts backup",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts"
   },
@@ -24,5 +27,9 @@
     "pg": "^8.23.1",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "wrangler": "^4.177.0"
   }
 }

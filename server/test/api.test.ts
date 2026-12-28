@@ -8,13 +8,14 @@ import { migrate, openDb, type Db } from '../src/db.ts';
 import { buildApp, type App } from '../src/app.ts';
 import { seed } from '../src/seed.ts';
 import { tick } from '../src/voice.ts';
+import { memorySqlite } from './memory-sqlite.ts';
 
 let db: Db, app: App, dir: string; const PW = 'test-password-1', jar: Record<string, string> = {};
 before(async () => {
   delete process.env.ANTHROPIC_API_KEY; delete process.env.DATABASE_URL;
   process.env.VOICE_BRIDGE_SECRET = 'bridge'; process.env.WHATSAPP_APP_SECRET = 'wa';
   process.env.STORAGE_DIR = dir = await mkdtemp(path.join(tmpdir(), 'manai-'));
-  db = await openDb('', 'memory'); await migrate(db); await seed(db, PW); app = await buildApp(db);
+  db = process.env.TEST_DB === 'sqlite' ? memorySqlite() : await openDb('', 'memory'); await migrate(db); await seed(db, PW); app = await buildApp(db);
   for (const u of ['admin', 'chennai.manager', 'divya', 'joseph', 'ananya']) {
     const r = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: `${u}@demo.manai.test`, password: PW } });
     assert.equal(r.statusCode, 200); jar[u] = r.cookies[0].value;

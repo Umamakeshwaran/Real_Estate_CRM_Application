@@ -121,3 +121,9 @@ The bridge should add interruption handling, a target of roughly one second per 
 | Sites above about 1,000 units | Needs instanced drawing. Today each unit is drawn separately |
 
 **Asset guidelines.** 360° images: equirectangular, 2:1, 4096 × 2048, JPG or WebP, up to 40 MB. Models: GLB, in metres, about 100,000 triangles or fewer, textures up to 2048 px, up to 50 MB; 10 MB or less loads much faster on mobile data. Photos: JPG, PNG or WebP, up to 15 MB.
+
+## On Cloudflare
+
+The same code runs on Cloudflare with a different shell around it. `server/src/worker.ts` puts the whole API in one Durable Object, which also holds the database, the uploaded files and a one-minute scheduler. The web app is served as static files.
+
+The routes keep their PostgreSQL SQL. `server/src/sqlite.ts` translates the subset this project uses to SQLite and refuses anything it does not know. The API tests run on both databases, so a query that works on only one fails the tests.

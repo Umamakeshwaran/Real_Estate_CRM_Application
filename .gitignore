@@ -6,3 +6,7 @@ storage/
 *.log
 .DS_Store
 .claude/settings.local.json
+backups/
+.wrangler/
+.dev.vars
+.env.cloudflare

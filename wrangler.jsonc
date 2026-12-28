@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "manai-crm",
+  "main": "server/src/worker.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./web/dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "CRM", "class_name": "Crm" }] },
+  // The SQLite kind is the one included in the free plan. Never remove or rename this entry: the records live in this class.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Crm"] }],
+  // Uploads are held in memory while they are checked, and a Durable Object has 128 MB.
+  // DATABASE names the database in use. A new name starts an empty one and leaves the old one as it was; see "Restore" in docs/CLOUDFLARE.md.
+  "vars": { "DATABASE": "main", "SECURE_COOKIES": "true", "TRUST_PROXY": "true", "MAX_UPLOAD_MB": "20" },
+  // Request logs would contain searched names and phone numbers, so only errors are kept.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

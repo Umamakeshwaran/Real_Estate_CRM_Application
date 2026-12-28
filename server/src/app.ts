@@ -1,9 +1,8 @@
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyServerFactory } from 'fastify';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
-import fstatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ZodError } from 'zod';
@@ -21,18 +20,18 @@ declare module 'fastify' { interface FastifyRequest { user: User; rawBody?: stri
 export type App = FastifyInstance;
 export const COOKIE = 'manai_session';
 
-export async function buildApp(db: Db, opts: { logger?: boolean } = {}) {
+export async function buildApp(db: Db, opts: { logger?: boolean; apiOnly?: boolean; serverFactory?: FastifyServerFactory } = {}) {
   // Phone numbers and call tokens appear in some URLs, so only method, route and status are logged.
   const app = Fastify({
     logger: opts.logger ? { serializers: { req: (r: any) => ({ method: r.method, route: r.routeOptions?.url }) } } : false,
-    trustProxy: process.env.TRUST_PROXY === 'true', bodyLimit: 1_000_000,
+    trustProxy: process.env.TRUST_PROXY === 'true', bodyLimit: 1_000_000, pluginTimeout: opts.apiOnly ? 0 : 10_000, ...(opts.serverFactory && { serverFactory: opts.serverFactory }),
   });
   await app.register(helmet, { contentSecurityPolicy: { directives: {
     defaultSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'", 'blob:', 'data:'], styleSrc: ["'self'", "'unsafe-inline'"],
     scriptSrc: ["'self'", "'wasm-unsafe-eval'"], workerSrc: ["'self'", 'blob:'], fontSrc: ["'self'", 'data:'], upgradeInsecureRequests: null } } });
   await app.register(cookie);
   await app.register(rateLimit, { max: 600, timeWindow: '1 minute' });
-  await app.register(multipart, { limits: { fileSize: 60_000_000, files: 1 } });
+  await app.register(multipart, { limits: { fileSize: (Number(process.env.MAX_UPLOAD_MB) || 60) * 1e6, files: 1 } });
   // The raw body is kept because webhook signatures are computed over it.
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
@@ -67,7 +66,8 @@ export async function buildApp(db: Db, opts: { logger?: boolean } = {}) {
   }, { prefix: '/api' });
 
   const dist = path.resolve('../web/dist');
-  if (existsSync(dist)) {
+  if (!opts.apiOnly && existsSync(dist)) {
+    const { default: fstatic } = await import('@fastify/static');
     await app.register(fstatic, { root: dist, setHeaders: (res, p) => { if (p.includes(`${path.sep}assets${path.sep}`)) res.header('cache-control', 'public, max-age=31536000, immutable'); } });
     app.setNotFoundHandler((req, r) => (req.method === 'GET' ? r.sendFile('index.html') : r.code(404).send({ error: 'Not found' })));
   }

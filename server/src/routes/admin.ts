@@ -26,7 +26,7 @@ export async function adminRoutes(app: App, db: Db) {
   app.get('/team/:id/activity', async (req) => {
     need(req.user, 'admin', 'manager');
     return q(`SELECT a.id, a.kind, a.body, a.created_at, a.lead_id, c.name client_name FROM activities a JOIN leads l ON l.id = a.lead_id JOIN clients c ON c.id = l.client_id JOIN users u ON u.id = a.user_id
-      WHERE a.user_id = $1 AND ($2 OR u.branch_id = $3) ORDER BY a.created_at DESC LIMIT 30`, [id(req), req.user.role === 'admin', req.user.branch_id]);
+      WHERE a.user_id = $1 AND ($2 OR u.branch_id = $3) ORDER BY a.created_at DESC, a.id DESC LIMIT 30`, [id(req), req.user.role === 'admin', req.user.branch_id]);
   });
   app.post('/team', async (req, reply) => {
     need(req.user, 'admin');

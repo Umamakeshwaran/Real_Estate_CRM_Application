@@ -143,6 +143,6 @@ export async function bookingRoutes(app: App, db: Db) {
     if (!d) throw notFound('Document');
     await bookingFor(q, req.user, d.booking_id);
     await audit(q, req.user.id, 'view', 'document', d.id);
-    return reply.type(d.mime).header('cache-control', 'private, no-store').header('content-disposition', 'inline').send(read(d.storage_key));
+    return reply.type(d.mime).header('cache-control', 'private, no-store').header('content-disposition', 'inline').send(await read(d.storage_key));
   });
 }
