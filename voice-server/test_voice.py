@@ -26,12 +26,15 @@ class Line:
 
 class FakeCrm:
     def __init__(self, blocked=None, broken=False):
-        self.turns, self.ends, self.blocked, self.broken, self.on_turn = [], [], blocked, broken, lambda: None
+        self.turns, self.ends, self.stops, self.stop_fails, self.blocked, self.broken, self.on_turn = [], [], 0, 0, blocked, broken, lambda: None
     async def start(self, _): return {"blocked": self.blocked} if self.blocked else {"text": "opening", "language": "en"}
     async def turn(self, _, text):
         if self.broken: raise aiohttp.ClientError("down")
         self.turns.append(text); self.on_turn()
         return {"text": f"reply {len(self.turns)}", "end": text == "stop"}
+    async def stop(self, _):
+        if self.stop_fails: self.stop_fails -= 1; raise aiohttp.ClientError("down")
+        self.stops += 1; return {"text": "no more calls", "end": True}
     async def end(self, _, reason=None): self.ends.append(reason)
 
 
@@ -114,6 +117,34 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(job, 5)
         self.assertEqual((crm.turns, crm.ends, len(call.replies)), (["yes", "stop"], [None], 2))
 
+    async def test_key_9_stops_the_calls_at_any_moment(self):
+        async def slow(text, lang):
+            async for c in speech(text, lang, 3 if text == "opening" else 0.2): yield c
+        # over the opening line, which speech cannot interrupt
+        crm, line = FakeCrm(), Line(); call = Call(crm, "t", line, None, slow); job = asyncio.create_task(call.run())
+        await until(lambda: line.audio); call.key("5"); await asyncio.sleep(0.1); self.assertEqual(crm.stops, 0)
+        call.key("9"); call.key("9"); await asyncio.wait_for(job, 2)
+        self.assertEqual((crm.stops, crm.turns, crm.ends, line.stops, line.lines("client"), line.lines("assistant")), (1, [], [None], 1, ["Pressed 9"], ["opening", "no more calls"]))
+        # while the CRM is still thinking about an answer
+        crm, line, never = FakeCrm(), Line(), asyncio.Event()
+        async def turn(_, text): await never.wait()
+        crm.turn = turn; call = Call(crm, "t", line, None, None); job = asyncio.create_task(call.run()); call.typed("yes")
+        await until(lambda: line.lines("client")); call.key("9"); await asyncio.wait_for(job, 2); self.assertEqual((crm.stops, crm.ends), (1, [None]))
+        # hanging up at once, with the CRM failing the first time
+        crm = FakeCrm(); crm.stop_fails = 1; call = Call(crm, "t", Line(), None, slow); job = asyncio.create_task(call.run()); await asyncio.sleep(0.05)
+        with self.assertLogs("call", "ERROR"): call.key("9"); job.cancel(); await asyncio.gather(job, return_exceptions=True)
+        self.assertEqual((crm.stops, crm.ends), (1, [None]))
+        # a hang-up can cancel the call twice
+        for pressed in (False, True):
+            crm = FakeCrm(); call = Call(crm, "t", Line(), None, slow); job = asyncio.create_task(call.run()); await asyncio.sleep(0.05)
+            if pressed: call.key("9")
+            job.cancel(); await asyncio.sleep(0); job.cancel(); await until(lambda: crm.ends); self.assertEqual(crm.stops, int(pressed))
+        # never saved: it must not promise anything, nor ask an advisor to call
+        crm, line = FakeCrm(), Line(); call = Call(crm, "t", line, None, None)
+        async def failed(): return None
+        call.save_stop = failed; job = asyncio.create_task(call.run()); await asyncio.sleep(0.05); call.key("9"); await asyncio.wait_for(job, 2)
+        self.assertEqual((crm.ends, "no more calls" in line.lines("assistant")), ([], False))
+
     async def test_a_language_the_engine_does_not_know_is_typed(self):
         crm, line = FakeCrm(), Line()
         async def hear(audio, lang): raise AssertionError("must not be used")
@@ -182,8 +213,9 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             return web.json_response([{"token": token, "client_name": "Test", "language": "en", "purpose": "requirements"}])
         async def start(r): return web.json_response({"text": "opening", "language": "en"})
         async def turn(r): said.append((await r.json())["text"]); return web.json_response({"text": "bye", "end": True})
+        async def key(r): said.append("KEY " + (await r.json())["key"]); return web.json_response({"text": "bye", "end": True})
         async def end(r): said.append("END"); return web.json_response({"ok": True})
-        crm.add_routes([web.get("/api/voice/bridge/calls", calls), web.post("/api/voice/bridge/{t}/start", start), web.post("/api/voice/bridge/{t}/turn", turn), web.post("/api/voice/bridge/{t}/end", end)])
+        crm.add_routes([web.get("/api/voice/bridge/calls", calls), web.post("/api/voice/bridge/{t}/start", start), web.post("/api/voice/bridge/{t}/turn", turn), web.post("/api/voice/bridge/{t}/key", key), web.post("/api/voice/bridge/{t}/end", end)])
         ears = worker.hear_app(lambda audio, lang: f"{lang} {len(audio) > 16000}")
         mouth = worker.speak_app(lambda text, lang: iter([b"\1\0" * 2400]))
         async with TestServer(crm) as c, TestServer(ears) as h, TestServer(mouth) as s:
@@ -202,6 +234,9 @@ class Tests(unittest.IsolatedAsyncioTestCase):
                 said.clear()
                 async with web_client.ws_connect(phone.make_url(f"/phone?call={key}")) as ws: await ws.receive()
                 await until(lambda: said == ["END"])  # hanging up still saves the call
+                said.clear(); await asyncio.sleep(0.2)  # one call at a time: let the last one close
+                async with web_client.ws_connect(phone.make_url(f"/phone?call={key}")) as ws: self.assertIn("opening", (await ws.receive()).data); await ws.send_str('{"key":"9"}')
+                await until(lambda: said == ["KEY 9", "END"])  # so does pressing 9 and hanging up at once
 
 
 async def call_and_wait(crm, line):

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Db } from '../db.ts';
 import type { App } from '../app.ts';
 import { audit, conflict, HttpError, leadFor, need, notFound, safeEqual, scope } from '../lib.ts';
-import { calling, finishCall, scheduleCall, startCall, takeTurn, verdictFor } from '../voice.ts';
+import { calling, finishCall, scheduleCall, startCall, stopByKey, takeTurn, verdictFor } from '../voice.ts';
 import { TOPICS } from '../questions.ts';
 
 const id = (r: any) => z.coerce.number().int().parse(r.params.id);
@@ -25,7 +25,12 @@ export const voiceRoutes = {
       return db.q(`SELECT v.token, v.language, v.purpose, v.scheduled_at, c.name client_name FROM voice_calls v JOIN leads l ON l.id = v.lead_id JOIN clients c ON c.id = l.client_id
         WHERE v.mode = 'simulated' AND v.status = 'ready' ORDER BY v.scheduled_at LIMIT 50`);
     });
-    app.post('/voice/bridge/:token/start', async (req) => { const c = await byToken(req); return { ...(await startCall(db, c.id)), language: c.language }; });
+    app.post('/voice/bridge/:token/start', async (req) => {
+      const c = await byToken(req), { keypad } = z.object({ keypad: z.boolean().optional() }).parse(req.body ?? {});
+      return { ...(await startCall(db, c.id, keypad)), language: c.language };
+    });
+    // A key on the phone, so stopping the calls never depends on speech being understood.
+    app.post('/voice/bridge/:token/key', async (req) => { const c = await byToken(req); z.object({ key: z.literal('9') }).parse(req.body); return stopByKey(db, c.id); });
     app.post('/voice/bridge/:token/turn', async (req) => {
       const c = await byToken(req), { text, topic, can_label } = z.object({ text: z.string().trim().min(1).max(2000), topic: z.enum(TOPICS).optional(), can_label: z.boolean().optional() }).parse(req.body);
       return takeTurn(db, c.id, text, (e) => req.log.error(e), { topic, canLabel: can_label });

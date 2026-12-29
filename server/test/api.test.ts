@@ -177,6 +177,25 @@ test('voice server: books the visit, sets the next follow-up and reports failure
   assert.equal((await ask('POST', `${d.token}/turn`, { text: 'x', topic: 'made_up' })).statusCode, 400);
   await ask('POST', `${d.token}/end`); assert.ok((await d.get()).followups.some((f: any) => f.title === 'Answer the client: மனை எங்கே இருக்கு'));
 });
+test('pressing 9 stops the calls before, during and after a conversation', async () => {
+  const press = (token: string, key = '9', secret = 'bridge') => app.inject({ method: 'POST', url: `/api/voice/bridge/${token}/key`, headers: { 'x-bridge-secret': secret }, payload: { key } });
+  const bridge = (token: string, path: string, payload: any = {}) => app.inject({ method: 'POST', url: `/api/voice/bridge/${token}/${path}`, headers: { 'x-bridge-secret': 'bridge' }, payload });
+  const waiting = async () => {
+    const l = await newLead('divya', { language: 'en' }); await call('divya', 'POST', `/clients/${l.client_id}/consents`, { basis: 'explicit', origin: 'client_initiated', evidence: 'Website form' });
+    const book = async () => { const c = await call('divya', 'POST', `/leads/${l.id}/voice-calls`, { purpose: 'requirements', language: 'en', at: middayTomorrow() }); assert.equal(c.status, 201); return (await db.q('SELECT id, token FROM voice_calls WHERE id = $1', [c.body.id]))[0]; };
+    return { now: await book(), later: await book(), lead: async () => (await call('divya', 'GET', `/leads/${l.id}`)).body, row: async (id: number) => (await db.q('SELECT status, outcome, summary FROM voice_calls WHERE id = $1', [id]))[0], turns: async (id: number) => (await db.q('SELECT text FROM voice_turns WHERE call_id = $1 ORDER BY id', [id])).map((t: any) => t.text) };
+  };
+  const a = await waiting(), tasks = (await a.lead()).followups.length; assert.match((await bridge(a.now.token, 'start', { keypad: true })).json().text, /Press 9/);
+  assert.equal((await press(a.now.token, '9', 'wrong')).statusCode, 401); assert.equal((await press(a.now.token, '1')).statusCode, 400); assert.equal((await a.lead()).opted_out_at, null);
+  await bridge(a.now.token, 'turn', { text: 'yes' });
+  const r = (await press(a.now.token)).json(); assert.equal(r.end, true); assert.match(r.text, /not receive any more calls/);
+  const l = await a.lead(); assert.ok(l.opted_out_at); assert.equal((await a.row(a.now.id)).outcome, 'opted_out'); assert.equal((await a.row(a.now.id)).status, 'completed'); assert.equal((await a.row(a.later.id)).status, 'cancelled');
+  assert.ok(l.consents.every((c: any) => c.revoked_at)); assert.equal(l.followups.length, tasks);
+  const n = (await a.turns(a.now.id)).length; await press(a.now.token); await bridge(a.now.token, 'end'); assert.equal((await a.turns(a.now.id)).length, n); assert.equal((await a.turns(a.now.id)).at(-2), 'Pressed 9');
+  const b = await waiting(); await bridge(b.now.token, 'start'); await bridge(b.now.token, 'turn', { text: 'agent' }); assert.equal((await b.row(b.now.id)).status, 'completed');
+  await press(b.now.token); assert.ok((await b.lead()).opted_out_at); assert.equal((await b.row(b.now.id)).outcome, 'opted_out'); assert.match((await b.row(b.now.id)).summary, /speak to a person.*pressed 9/); assert.equal((await b.row(b.later.id)).status, 'cancelled');
+  const c = await waiting(); await press(c.now.token); assert.ok((await c.lead()).opted_out_at); assert.equal((await c.row(c.now.id)).status, 'cancelled'); assert.notEqual((await bridge(c.now.token, 'start')).statusCode, 200);
+});
 test('intake: website key and WhatsApp signature', async () => {
   const { key } = (await call('admin', 'POST', '/sources/website/intake-key')).body;
   const send = (k: string) => app.inject({ method: 'POST', url: '/api/intake/lead', headers: { 'x-intake-key': k }, payload: { name: 'Web Visitor', phone: '9000099999', project_id: 1, ai_call_consent: true } });

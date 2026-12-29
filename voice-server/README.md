@@ -114,7 +114,13 @@ The assistant can answer "where is it?", "what does it cost?", "how big is it?",
 
 Measured on an Intel i7-6820HQ, processor only: about 0.8 seconds a label, and 22 of 25 sentences right that had not been used to tune it. These were typed, not spoken.
 
-**Tamil stop requests**, spoken by the Windows voice with and without noise, 8 phrases not used for tuning, 40 clips: 32 were caught or checked with the client, 5 were asked again and 3 were missed. This is not yet safe for real clients. Every live call also needs a way to stop that does not depend on listening, such as pressing 9.
+**Tamil stop requests**, spoken by the Windows voice with and without noise, 8 phrases not used for tuning, 40 clips: 32 were caught or checked with the client, 5 were asked again and 3 were missed. This is not safe enough on its own, so there is also a key.
+
+## Press 9 to stop the calls
+
+The opening line tells the client to press 9. On the test phone, use the **Press 9** button or the 9 key on the keyboard. It works at any moment, also over the opening line, and does not use speech recognition or the language model. The CRM records the opt-out, withdraws the consent and cancels the client's other waiting calls. It is saved even if the client hangs up straight away, and the assistant confirms it only after it is saved.
+
+A real phone line has to pass its key presses on to `Call.key()`. That part comes with the telephone connection and is not written yet.
 
 Names of projects and places are read as they are written in the CRM, also in Tamil calls.
 

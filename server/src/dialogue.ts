@@ -45,9 +45,9 @@ const lang = (l: string): L => (l === 'hi' || l === 'ta' ? l : 'en');
 
 const T = {
   greet: {
-    en: (c: Ctx) => `Hello ${c.clientName}, I am an automated assistant calling from ${c.company}. You agreed to receive this call. Say "stop" at any time and we will not call again, or "agent" to speak to a person. Is this a good time?`,
-    hi: (c: Ctx) => `नमस्ते ${c.clientName} जी, मैं ${c.company} की ओर से एक स्वचालित सहायक बोल रही हूँ। आपने इस कॉल के लिए सहमति दी थी। कॉल बंद करवाने के लिए "बंद करो" कहें, या किसी व्यक्ति से बात करने के लिए "एजेंट" कहें। क्या अभी बात कर सकते हैं?`,
-    ta: (c: Ctx) => `வணக்கம் ${c.clientName}, நான் ${c.company} நிறுவனத்தின் தானியங்கி உதவியாளர் பேசுகிறேன். இந்த அழைப்பிற்கு நீங்கள் சம்மதம் தெரிவித்திருந்தீர்கள். அழைப்புகளை நிறுத்த "நிறுத்து" என்றும், நபரிடம் பேச "ஏஜென்ட்" என்றும் சொல்லுங்கள். இப்போது பேசலாமா?`,
+    en: (c: Ctx, how: string) => `Hello ${c.clientName}, I am an automated assistant calling from ${c.company}. You agreed to receive this call. ${how} Is this a good time?`,
+    hi: (c: Ctx, how: string) => `नमस्ते ${c.clientName} जी, मैं ${c.company} की ओर से एक स्वचालित सहायक बोल रही हूँ। आपने इस कॉल के लिए सहमति दी थी। ${how} क्या अभी बात कर सकते हैं?`,
+    ta: (c: Ctx, how: string) => `வணக்கம் ${c.clientName}, நான் ${c.company} நிறுவனத்தின் தானியங்கி உதவியாளர் பேசுகிறேன். இந்த அழைப்பிற்கு நீங்கள் சம்மதம் தெரிவித்திருந்தீர்கள். ${how} இப்போது பேசலாமா?`,
   },
   type: { en: 'Are you looking for a plot, an apartment, a villa or a commercial space, and in which area?', hi: 'आप प्लॉट, फ्लैट, विला या दुकान में से क्या देख रहे हैं, और किस इलाके में?', ta: 'நீங்கள் மனை, அடுக்குமாடி வீடு, வில்லா அல்லது வணிக இடம், எதைத் தேடுகிறீர்கள்? எந்தப் பகுதியில்?' },
   typeAgain: { en: 'Which one would you like: a plot, an apartment, a villa or a shop? And in which area?', hi: 'प्लॉट, फ्लैट, विला या दुकान, इनमें से क्या चाहिए? और किस इलाके में?', ta: 'மனை, அடுக்குமாடி வீடு, வில்லா, கடை, இதில் எது வேண்டும்? எந்தப் பகுதியில்?' },
@@ -126,7 +126,13 @@ export function globalIntent(text: string, state: State, language: string): Repl
   if (HUMAN.test(text)) return { text: T.human[l], state: { ...state, wants_human: true }, end: true };
   return null;
 }
-export const greeting = (ctx: Ctx) => T.greet[lang(ctx.language)](ctx);
+/** How to stop the calls. On a line with keys, pressing 9 comes first, because it does not depend on being heard correctly. */
+const HOW = {
+  words: { en: 'Say "stop" at any time and we will not call again, or "agent" to speak to a person.', hi: 'कॉल बंद करवाने के लिए "बंद करो" कहें, या किसी व्यक्ति से बात करने के लिए "एजेंट" कहें।', ta: 'அழைப்புகளை நிறுத்த "நிறுத்து" என்றும், நபரிடம் பேச "ஏஜென்ட்" என்றும் சொல்லுங்கள்.' },
+  keys: { en: 'Press 9 or say "stop" at any time and we will not call again. Say "agent" to speak to a person.', hi: 'कॉल बंद करवाने के लिए कभी भी नौ दबाएँ या "बंद करो" कहें। किसी व्यक्ति से बात करने के लिए "एजेंट" कहें।', ta: 'அழைப்புகளை நிறுத்த எப்போது வேண்டுமானாலும் ஒன்பதை அழுத்துங்கள், அல்லது "நிறுத்து" என்று சொல்லுங்கள். நபரிடம் பேச "ஏஜென்ட்" என்று சொல்லுங்கள்.' },
+};
+export const greeting = (ctx: Ctx, keypad = false) => T.greet[lang(ctx.language)](ctx, HOW[keypad ? 'keys' : 'words'][lang(ctx.language)]);
+export const stopped = (language: string) => T.optout[lang(language)];
 
 /** A date and time as people say it: "शनिवार, 2 जनवरी सुबह 10:30 बजे", not "10:30 AM". */
 export function spokenTime(iso: string, language: string) {

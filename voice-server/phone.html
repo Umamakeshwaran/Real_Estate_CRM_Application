@@ -23,7 +23,7 @@
   <p id="ear" hidden><b>Microphone on. Speak now</b><meter id="level" min="0" max="1" aria-label="Microphone level"></meter></p>
   <form id="type"><input id="words" aria-label="Type the client's reply" placeholder="Type the client's reply" autocomplete="off"><button class="main">Say</button></form>
   <p id="state" role="status"></p>
-  <button id="hang" class="end">Hang up</button> <button id="back" hidden>Back to the list</button>
+  <button id="nine" type="button">Press 9: stop all calls</button> <button id="hang" class="end">Hang up</button> <button id="back" hidden>Back to the list</button>
 </div>
 <script>
 const $ = (id) => document.getElementById(id), PURPOSE = { requirements: 'Requirements', visit_confirm: 'Confirm site visit', feedback: 'Visit feedback' }, LANG = { en: 'English', ta: 'Tamil', hi: 'Hindi' };
@@ -67,7 +67,7 @@ async function answer(c) {
     $('warn').textContent = e.name === 'NotFoundError' ? 'No microphone was found. Connect one and reload this page, or type instead.' : `This window is not allowed to use the microphone. Open ${location.origin} in Chrome or Edge and choose Allow, or type instead.`;
     return;
   }
-  $('pick').hidden = true; $('call').hidden = false; $('ear').hidden = !c.speak; $('log').replaceChildren(); $('log').lang = c.language; $('hang').hidden = false; $('back').hidden = true; $('type').hidden = false; $('state').textContent = 'Connecting';
+  $('pick').hidden = true; $('call').hidden = false; $('ear').hidden = !c.speak; $('log').replaceChildren(); $('log').lang = c.language; $('hang').hidden = $('nine').hidden = $('nine').disabled = false; $('back').hidden = true; $('type').hidden = false; $('state').textContent = 'Connecting';
   $('words').placeholder = c.speak ? 'Or type here' : "Type the client's reply";
   if (!await openSound()) { $('warn').hidden = false; $('warn').textContent = 'This browser is blocking sound, so the assistant cannot be heard. Allow sound for this page.'; }
   ws = new WebSocket(`ws://${location.host}/phone?call=${c.id}`); ws.binaryType = 'arraybuffer';
@@ -76,9 +76,12 @@ async function answer(c) {
     const m = JSON.parse(data);
     if (m.type === 'assistant' || m.type === 'client') { said(m.type, m.text); $('state').textContent = 'In call'; } else if (m.type === 'blocked') said('assistant', m.text); else if (m.type === 'stop') quiet(); else if (m.type === 'delay') $('state').textContent = `Reply started after ${m.ms} ms`;
   };
-  ws.onclose = () => { mic?.(); $('type').hidden = $('hang').hidden = true; $('back').hidden = false; $('state').textContent = 'Call ended. The summary is on the lead in the CRM.'; };
+  ws.onclose = () => { mic?.(); $('type').hidden = $('hang').hidden = $('nine').hidden = true; $('back').hidden = false; $('state').textContent = 'Call ended. The summary is on the lead in the CRM.'; };
   if (!c.speak) $('words').focus();
 }
 $('type').onsubmit = (e) => { e.preventDefault(); const t = $('words').value.trim(); if (t && ws?.readyState === 1) ws.send(t); $('words').value = ''; };
+// Works like the 9 key on a phone. The keyboard's 9 works too, except while typing words.
+function nine() { if (ws?.readyState !== 1 || $('nine').disabled) return; $('nine').disabled = true; ws.send('{"key":"9"}'); }
+$('nine').onclick = nine; document.onkeydown = (e) => { if (e.key === '9' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && e.target !== $('words') && !$('call').hidden) nine(); };
 $('hang').onclick = () => { quiet(); ws.close(); }; $('back').onclick = () => { $('call').hidden = true; $('pick').hidden = false; list(); }; $('again').onclick = list; $('test').onclick = testSound; list();
 </script>

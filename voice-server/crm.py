@@ -17,7 +17,7 @@ class Crm:
         return {hashlib.sha256(c["token"].encode()).hexdigest()[:16]: c for c in await self._send("GET", "calls")}
 
     async def start(self, token):
-        return await self._send("POST", f"{token}/start", {})
+        return await self._send("POST", f"{token}/start", {"keypad": True})
 
     async def turn(self, token, text, label=None):
         """`label` says what kind of words these are. It is used only when the CRM cannot tell by itself."""
@@ -27,6 +27,10 @@ class Crm:
             return answer
         topic = await label(answer["label"], text)
         return await self._send("POST", f"{token}/turn", body | ({"topic": topic} if topic and topic != "answer" else {}))
+
+    async def stop(self, token):
+        """The client pressed 9: no more calls."""
+        return await self._send("POST", f"{token}/key", {"key": "9"})
 
     async def end(self, token, reason=None):
         return await self._send("POST", f"{token}/end", {"reason": reason} if reason else {})

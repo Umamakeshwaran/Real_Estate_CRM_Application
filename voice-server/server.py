@@ -110,7 +110,11 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
                     if m.type == aiohttp.WSMsgType.BINARY:
                         call.audio(m.data)
                     elif m.type == aiohttp.WSMsgType.TEXT:
-                        call.typed(m.data)
+                        # {"key": "9"} is a key on the phone. Anything else was typed as the client's words.
+                        if m.data.startswith('{"key":'):
+                            call.key(m.data[7:-1].strip(' "'))
+                        else:
+                            call.typed(m.data)
             finally:
                 job.cancel()  # the client hung up. Does nothing if the call finished by itself
                 await asyncio.gather(job, return_exceptions=True)

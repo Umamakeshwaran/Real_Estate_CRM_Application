@@ -89,7 +89,8 @@ test('types', () => { assert.equal(parseType('2 BHK flat in Adyar'), 'apartments
 
 const ctx = (language: string, purpose: Ctx['purpose'] = 'requirements'): Ctx => ({ company: 'Manai', clientName: 'Priya', purpose, language, project: null, appointment: 'Friday' });
 const run = (c: Ctx, lines: string[]) => { let s: State = { step: 0 }, end = false; for (const l of lines) { assert.equal(end, false, `ended before "${l}"`); const r = scriptedReply(c, s, l); s = r.state; end = r.end; } return { s, end }; };
-test('the opening says it is automated and how to stop', () => { assert.match(greeting(ctx('en')), /automated.*stop.*agent/s); assert.match(greeting(ctx('hi')), /स्वचालित/); assert.match(greeting(ctx('ta')), /தானியங்கி/); });
+test('the opening says it is automated and how to stop', () => { assert.match(greeting(ctx('en')), /automated.*stop.*agent/s); assert.match(greeting(ctx('hi')), /स्वचालित/); assert.match(greeting(ctx('ta')), /தானியங்கி/);
+  assert.doesNotMatch(greeting(ctx('en')), /Press 9/); assert.match(greeting(ctx('en'), true), /automated.*Press 9.*"stop".*"agent"/s); assert.match(greeting(ctx('hi'), true), /नौ दबाएँ.*"बंद करो"/); assert.match(greeting(ctx('ta'), true), /ஒன்பதை அழுத்துங்கள்.*"நிறுத்து"/); });
 test('full conversations', () => {
   for (const [l, lines] of [['en', ['yes', 'a plot in Kelambakkam', '60 lakhs', 'Saturday morning']], ['ta', ['சரி', 'மனை, கேளம்பாக்கம்', '60 லட்சம்', 'சனிக்கிழமை காலை']], ['hi', ['हाँ', 'प्लॉट, तांबरम', '60 लाख', 'शनिवार सुबह']]] as const) {
     const { s, end } = run(ctx(l), [...lines]);

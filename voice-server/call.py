@@ -28,6 +28,7 @@ class Call:
         self.turns, self.heard = Turns(), asyncio.Queue()
         self.talking_since, self.can_interrupt, self.replies = None, False, []
         self.unguard = None
+        self.pressed_9, self.stopping = asyncio.Event(), None
         self.to_read = 0  # letters shown on the test phone without being spoken
 
     # ---------- what the line gives us ----------
@@ -45,31 +46,69 @@ class Call:
         if text.strip():
             self.heard.put_nowait((text.strip(), time.monotonic()))
 
+    def key(self, digit):
+        """9 stops the calls. It is saved by itself, so it counts even if the client hangs up at once."""
+        if digit == "9" and not self.stopping:
+            self.stopping = asyncio.create_task(self.save_stop())
+            self.pressed_9.set()
+
+    async def save_stop(self):
+        for wait in (0, 1, 2, 4, 8):
+            await asyncio.sleep(wait)
+            try:
+                return await self.crm.stop(self.token)
+            except Exception as e:
+                log.error("could not save a request to stop the calls: %s", type(e).__name__)
+        log.critical("A client pressed 9 but the CRM did not save it. Record the opt-out by hand")
+        return None
+
     # ---------- the conversation ----------
     async def run(self):
-        reason = None
+        reason, work, nine = None, asyncio.create_task(self.converse()), asyncio.create_task(self.pressed_9.wait())
+        try:
+            await asyncio.wait({work, nine}, return_when=asyncio.FIRST_COMPLETED)
+            if self.stopping:
+                work.cancel()
+                await asyncio.gather(work, return_exceptions=True)
+                await self.line.stop_audio()
+                await self.line.tell("client", text="Pressed 9")
+                saved = await asyncio.shield(self.stopping)
+                # It never says the calls will stop unless that was saved.
+                await (self.say(saved["text"], interruptible=False) if saved else self.last_words("person"))
+            else:
+                reason = work.result()
+        except Exception:
+            log.exception("call failed")
+            reason = "technical"
+        finally:
+            work.cancel(); nine.cancel()
+            # Runs on a hang-up too, which can cancel this twice, so nothing may be awaited before the shield.
+            # The CRM ignores it when the call has already ended.
+            self.ending = asyncio.create_task(self.finish(reason, work, nine))
+            await asyncio.shield(self.ending)
+
+    async def converse(self):
+        """Returns why the call broke off, or None."""
         try:
             first = await self.crm.start(self.token)
             if first.get("blocked"):
                 await self.line.tell("blocked", text=first["blocked"])
-                return
+                return None
             self.lang = first["language"]
             if self.hears is not None and self.lang not in self.hears:
                 self.ears = None  # this client is typed, not heard
             async with asyncio.timeout(self.longest):
                 # The opening line says this is an automated call and how to stop it, so it is always heard in full.
                 await self.say(first["text"], interruptible=False)
-                reason = await self.talk()
+                return await self.talk()
         except TimeoutError:
             log.info("call reached the longest allowed time")
             await self.last_words("bye")
+            return None
         except Exception:
             log.exception("call failed")
-            reason = "technical"
             await self.last_words("person")
-        finally:
-            # Runs on a hang-up too. The CRM ignores it when the call has already ended.
-            await asyncio.shield(self.finish(reason))
+            return "technical"
 
     async def talk(self):
         missed = quiet = 0
@@ -160,7 +199,12 @@ class Call:
         except Exception:
             log.warning("could not say goodbye")
 
-    async def finish(self, reason):
+    async def finish(self, reason, *leftover):
+        await asyncio.gather(*leftover, return_exceptions=True)
+        if self.stopping:
+            # Saved first. If that failed, the call is left open, because ending it would ask an advisor to ring this client.
+            if not await self.stopping:
+                return await self.hang_up()
         for wait in (0, 1, 3):
             await asyncio.sleep(wait)
             try:
@@ -168,6 +212,9 @@ class Call:
                 break
             except Exception as e:
                 log.error("could not save the end of the call: %s", type(e).__name__)
+        await self.hang_up()
+
+    async def hang_up(self):
         try:
             await self.line.tell("ended")
         except Exception:

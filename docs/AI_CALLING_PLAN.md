@@ -208,7 +208,7 @@ Plan for up to 4, which leaves room for the CRM, browsers and slower real speech
 ## 8. Conversation workflow
 
 1. **Before dialling:** the CRM checks consent, opt-out, calling hours and call limits.
-2. **Opening:** says it is Uyron's automated assistant, why it is calling, and that "stop" ends all calls. Asks whether this is a good time. If recording is on, says so and asks first.
+2. **Opening:** says it is Uyron's automated assistant, why it is calling, and that pressing 9 or saying "stop" ends all calls. Asks whether this is a good time. If recording is on, says so and asks first.
 3. **Questions, one at a time:** property type and area, budget, timeline.
 4. **Property answers:** only from units marked available, with the project's RERA number. The price is read from the CRM, never made up.
 5. **Next step:** offers a site visit, repeats the day and time back, and books it once the client confirms.
