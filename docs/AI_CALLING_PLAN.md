@@ -50,7 +50,7 @@ Yes, Uyron can own this. The speech, voice, language model, call logic, recordin
 
 The connection point already exists: requests to list, `start`, `turn` and `end` a call, protected by a secret, described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Your computer cannot run this.** Its Quadro M2000M graphics card has 4 GB of memory. The voice model alone needs about 8 GB.
+**Your computer can develop this, not run the finished agent.** Listening, the conversation rules and basic Windows voices work on it. The natural voice model does not fit: it needs about 8 GB of graphics memory and the Quadro M2000M has 4 GB. See [This development machine](#this-development-machine).
 
 ## 3. Recommended architecture
 
@@ -178,6 +178,32 @@ About 40 hours of an L40S: **₹4,814 including GST.** It has enough memory to c
 | Internet | Any stable line | Wired, with a backup line | Wired, with a backup line |
 
 How the 24 GB is used: voice about 8 GB (published), language model about 7 GB plus working space (file size), speech recognition about 3 GB (file size). That leaves a few GB spare. The number of calls at once is an estimate that the prototype will measure.
+
+### This development machine
+
+Measured on 29 December 2026: Intel i7-6820HQ (4 cores), 15.8 GB memory, Quadro M2000M 4 GB (driver 538.18), 100 GB free on C: and 124 GB on D:.
+
+| Part | Runs here? | Measured |
+|---|---|---|
+| Speech recognition | Yes, on the processor | English about 0.7 s a sentence, Tamil about 0.2 s. Uses about 0.9 GB of memory |
+| Conversation rules in the CRM | Yes | No model needed |
+| Language model | A small one, for one call at a time | Gemma 4 E2B on the processor: first word after 1.1 s, whole reply usually 1.9 s, slowest 3.7 s. A 7B model took 3 to 7 s |
+| Natural Tamil and Hindi voices (Maya 2) | No | Needs about 8 GB of graphics memory |
+| Basic Windows voices | Yes, English and Tamil | About 0.6 s for a new sentence, then reused |
+
+**Graphics card.** NVIDIA's CUDA route crashed in two separate programs (CTranslate2 and Ollama). The cause is not proven. The old driver is one suspect: release 580 is [the last to support this card](https://nvidia.custhelp.com/app/answers/detail/a_id/5706/). The Vulkan route works in Ollama, but was no faster than the processor for a 7B model. So the voice server stays on the processor. Gemma 4 E2B was also slower on the card (6.4 s) than on the processor (1.7 s).
+
+**Gemma 4 E2B answers**, 12 questions in English and Tamil with a short list of invented facts: it made up nothing on the 6 questions whose answer was missing. On the other 6 it answered one English question in Hindi, muddled price and plot size in one Tamil answer, and gave less of the location than it had. So on the test phone it now only labels the question (0.8 s, 22 of 25 unseen sentences right), as described in the [voice server guide](../voice-server/README.md#questions-from-the-client).
+
+**Calls at once**, with the fixed script and Windows voices, using simulated callers with clean computer voices and no phone line:
+
+| Calls | Usual wait before a reply | Longest wait |
+|---|---|---|
+| 4 | 1.3 s | 2.0 s |
+| 10 | 1.4 s | 2.0 s |
+| 16 | 1.5 s | 2.6 s |
+
+Plan for up to 4, which leaves room for the CRM, browsers and slower real speech. With the natural voice the number is zero on this machine.
 
 ## 8. Conversation workflow
 

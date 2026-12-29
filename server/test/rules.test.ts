@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceCheck, buyerTds, checkCall, consentState, seriesOk, type CallingSettings, type Consent } from '../src/compliance.ts';
 import { normalisePhone } from '../src/lib.ts';
-import { greeting, parseBudget, parseType, scriptedReply, type Ctx, type State, globalIntent, outcomeOf, spokenTime } from '../src/dialogue.ts';
+import { answer, settle } from '../src/questions.ts';
+import { needsLabel, summarise, greeting, parseBudget, parseType, scriptedReply, type Ctx, type State, globalIntent, outcomeOf, spokenTime } from '../src/dialogue.ts';
 import { parseWhen } from '../src/when.ts';
 
 const noon = new Date('2026-12-28T06:30:00Z'); // 12:00 IST
@@ -153,4 +154,55 @@ test('English words written in Tamil letters are understood', () => {
   assert.equal(s.visit_agreed, true); assert.equal(s.location, 'வேளச்சேரியில ப்ளாட்', "the client's own words are kept");
   assert.equal(scriptedReply(c, { step: 5, visit_at: '2027-01-02T04:30:00.000Z' }, 'நோ', now).state.visit_agreed, undefined);
   assert.equal(scriptedReply(c, { step: 0 }, 'அப்புறம் பேசலாம்', now).state.callback, true);
+});
+
+test('questions are answered from the CRM and then the call goes on', () => {
+  const project = { name: 'Green Park', locality: 'Kelambakkam', city: 'Chennai', kind: 'plots', rera_no: 'TN/1', available: 4, from_price: 4_500_000, min_sqft: 600, max_sqft: 2400, rera_valid: true };
+  const c = (language: string, p: Ctx['project'] = project, purpose: Ctx['purpose'] = 'requirements'): Ctx => ({ company: 'Uyron', clientName: 'Test', purpose, language, project: p, appointment: null });
+  const at = (step: number, more = {}): State => ({ step, ...more });
+  const price = scriptedReply(c('en'), at(2), 'What is the price?', new Date(), 'price');
+  assert.match(price.text, /45 lakh rupees.*in lakhs or crores\?$/); assert.equal(price.state.step, 2); assert.equal(price.state.questions, undefined);
+  const where = scriptedReply(c('ta'), at(4), 'லொகேஷன் அனுப்ப முடியுமா', new Date(), 'location');
+  assert.match(where.text, /Kelambakkam/); assert.deepEqual(where.state.questions, ['லொகேஷன் அனுப்ப முடியுமா']); assert.equal(where.state.visit_wanted, undefined);
+  // Nothing is made up when the CRM does not know.
+  for (const [p, topic] of [[null, 'price'], [{ ...project, rera_valid: false }, 'rera'], [project, 'other_question'], [{ ...project, available: 0, from_price: null }, 'price']] as const) {
+    const a = answer(c('en', p), topic, 'en'); assert.equal(a.open, true); assert.doesNotMatch(a.text, /\d/);
+  }
+  assert.doesNotMatch(scriptedReply(c('en'), at(2, { property_type: 'apartments' }), 'What is the price?', new Date(), 'price').text, /45 lakh/);
+  assert.equal(settle('availability', 'லோவன் கிடைக்குமா'), 'other_question');
+  // A place name is not a question, and a loan is not a price.
+  assert.equal(scriptedReply(c('en'), at(1), 'A plot in Kelambakkam', new Date(), 'location').state.property_type, 'plots');
+  assert.equal(settle('price', 'EMI எவ்வளவு வரும்'), 'other_question'); assert.equal(settle('location', 'பல்லாவரம்'), undefined);
+  // A wrong label can never block a stop request, a budget or a time.
+  assert.equal(scriptedReply(c('en'), at(1), 'please stop calling me', new Date(), 'unrelated').state.opted_out, true);
+  assert.equal(scriptedReply(c('en'), at(2), 'around 60 lakhs', new Date(), 'unrelated').state.budget_max, 6_000_000);
+  assert.equal(scriptedReply(c('en'), at(4), 'Saturday at 10 am', new Date(), 'price').state.step, 5);
+  // Talk in the room is asked about once, then left out.
+  const one = scriptedReply(c('en'), at(1), 'The camera is working.', new Date(), 'unrelated'), two = scriptedReply(c('en'), one.state, 'The camera is working.', new Date(), 'unrelated');
+  assert.equal(one.state.step, 1); assert.equal(two.state.step, 2); assert.equal(two.state.location, undefined);
+  const v = scriptedReply(c('en'), at(4, { wandered: true }), 'The camera is working.', new Date(), 'unrelated'); assert.equal(v.end, true); assert.equal(outcomeOf(v.state, 'requirements'), 'not_understood');
+  // An unclear stop request is checked. Anything but a clear "no" stops the calls.
+  for (const heard of ['அழைக்க வேண்ட', 'இ அழைக்க வேம்', 'இ அழைக்கம்', 'என கூப்பிட வேண்ட', 'இ இருத்துங்க', 'ஸ்டார்', 'கால் பண்ணாத எங்க', 'இனி அழைக்காதங்க', 'கூப்பிடும் அது எங்க']) {
+    const r = scriptedReply(c('ta'), at(2), heard, new Date(), 'unrelated'); assert.equal(r.end, false, heard); assert.equal(r.state.maybe_stop, true, heard); assert.equal(r.state.opted_out, undefined); assert.equal(needsLabel(c('ta'), at(2), heard), null);
+    for (const yes of ['ஆமாம்', 'வேண்டாம்', 'அழைக்க வேண்ட', 'ஸ்டாப்']) assert.equal(scriptedReply(c('ta'), r.state, yes).state.opted_out, true, yes);
+    const go = scriptedReply(c('ta'), r.state, 'இல்லை'); assert.equal(go.state.opted_out, undefined); assert.equal(go.state.step, 2); assert.equal(go.state.maybe_stop, false); assert.match(go.text, /பட்ஜெட்/);
+  }
+  for (const fine of ['நாளைக்கு அழைக்க வேண்டும்', 'எனக்கு அழைக்கலாம்', 'சாயங்காலம் கூப்பிடுங்க', 'எனக்கு மனை வேண்டும்', 'வேண்டாம்', 'ஸ்டார் ஹோட்டல் பக்கத்துல', 'பஸ் ஸ்டாப் எங்க இருக்கு', 'பாஸ் ஸ்டாப் எங்க இருக்கு']) { const r = scriptedReply(c('ta'), at(2), fine).state; assert.equal(!!(r.maybe_stop || r.opted_out), false, fine); }
+  for (const heard of ['எனக்கு கால் வேண்டாம்', 'என்ன எக்குபிட அது எங்க', 'ஸ்டார்ட் பண்ணுங்க']) assert.equal(scriptedReply(c('ta'), at(2), heard).state.maybe_stop, true, heard);
+  assert.equal(scriptedReply(c('en'), at(2), 'enough of this', new Date(), 'stop').state.maybe_stop, true);
+  assert.equal(scriptedReply(c('ta', project, 'feedback'), at(1), 'அழைக்க வேண்ட').state.maybe_stop, true);
+  // A greeting is not an answer, with or without the model.
+  for (const [step, said] of [[1, 'Hello, Simil.'], [1, 'ஹலோ ஹலோ'], [2, 'Hello?'], [4, 'Hello'], [4, 'வணக்கம்']] as const) {
+    const r = scriptedReply(c('ta'), at(step), said); assert.equal(r.state.step, step, said); assert.equal(r.end, false); assert.equal(r.state.location, undefined); assert.equal(r.state.visit_wanted, undefined); assert.equal(needsLabel(c('ta'), at(step), said), null);
+  }
+  const vc = scriptedReply(c('en', project, 'visit_confirm'), at(1), 'Hello?'); assert.equal(vc.state.visit_confirmed, undefined); assert.equal(vc.end, false);
+  assert.equal(scriptedReply(c('en'), at(1), 'Hello, I want a villa in Porur').state.property_type, 'villas');
+  assert.equal(scriptedReply(c('en'), at(1), 'Hi, apartment').state.property_type, 'apartments');
+  assert.equal(scriptedReply(c('en'), at(4), 'Hello, yes').state.visit_wanted, true);
+  assert.equal(scriptedReply(c('en'), at(0), 'Hello').state.step, 1);
+  // The model is asked only when the rules cannot tell.
+  for (const [step, said, ask] of [[0, 'Yes, this is fine.', false], [0, 'who is this?', true], [1, 'சரி', false], [1, 'plot in Guindy', true], [2, '60 lakhs', false], [2, 'where is it', true], [4, 'Sunday 11 am', false], [4, 'no', false], [1, 'stop', false]] as const)
+    assert.equal(!!needsLabel(c('en'), at(step), said), ask, said);
+  assert.equal(needsLabel(c('en', project, 'feedback'), at(1), 'where is it'), null);
+  assert.match(summarise(where.state, 'requirements'), /Still to answer: "லொகேஷன்/);
 });

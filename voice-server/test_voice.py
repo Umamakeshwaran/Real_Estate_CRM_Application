@@ -3,10 +3,11 @@ import asyncio, unittest
 import aiohttp, numpy as np
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from answers import once, sure
 from call import Call
 from crm import Crm
 from turns import Turns
-import engines, server, worker
+import engines, mind, server, worker
 
 
 def sound(seconds, loud=6000):
@@ -51,6 +52,54 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for i in range(0, len(audio), 1000): seen += t.feed(audio[i:i + 1000])
         self.assertEqual([w for w, _ in seen], ["start", "end"])  # a short pause does not split it, a click is ignored
         self.assertAlmostEqual(len(seen[1][1]) / 32000, 0.8 + 0.3 + 0.5 + 0.6, delta=0.4)
+
+    async def test_a_sentence_is_made_once(self):
+        made = []
+        async def fake(text, lang): made.append(text); return b"" if lang == "hi" else b"ab" * 3000
+        real, engines.windows_sound = engines.windows_sound, fake
+        try:
+            for text, lang in [("one", "en"), ("one", "en"), ("one", "ta"), ("x", "hi"), ("x", "hi")] + [(str(i), "en") for i in range(120)]:
+                sound_made = b"".join([c async for c in engines.windows_voice(text, lang)])
+                self.assertEqual(len(sound_made), 0 if lang == "hi" else 6000)
+        finally:
+            engines.windows_sound = real
+        self.assertEqual(made[:4], ["one", "one", "x", "x"]); self.assertLessEqual(len(engines.SPOKEN), 100); engines.SPOKEN.clear()
+
+    def test_unusable_answers(self):
+        stuck = "The camera is working, the camera is working, the camera is working. The camera is working. The camera is"
+        for text, want in [(stuck, ""), ("I want a plot. " + stuck, ""), ("...", ""), ("Yes, yes, yes.", "Yes,"), ("சரி சரி சரி", "சரி"), ("No. No.", "No. No."), ("sixty lakhs sixty lakhs sixty lakhs", "sixty lakhs"),
+                           ("please stop calling " * 5, "please stop calling"), ("எனக்கு அழைக்க வேண்டாம் " * 3, "எனக்கு அழைக்க வேண்டாம்"), ("9 9 9 9 5", "9 9 9 9 5"), ("எனக்கு மனை வேணும் " * 4, ""),
+                           ("I want a plot in Velachery or a plot in Tambaram", "I want a plot in Velachery or a plot in Tambaram")]:
+            self.assertEqual(once(text.strip()), want, text)
+        self.assertEqual([sure("Annabadi Laxam.", True), sure("Around 65 lakhs.", False), sure("just stop", True), sure("இ அழைக்க வேம்", True), sure("அழைக்க வேண்டாம்", True), sure("அஜெண்ட் கிட்ட", True)], ["", "Around 65 lakhs.", "just stop", "இ அழைக்க வேம்", "அழைக்க வேண்டாம்", "அஜெண்ட் கிட்ட"])
+
+    async def test_questions_are_labelled_only_when_the_crm_asks(self):
+        sent, asked, said = [], [], {"reply": '"asks_place"'}
+        async def turn(request):
+            body = await request.json(); sent.append(body)
+            return web.json_response({"label": "Which area?"} if body.get("can_label") and body["text"] != "yes" else {"text": "ok", "end": False})
+        async def generate(request):
+            asked.append(await request.json())
+            if said["reply"] is None: raise web.HTTPInternalServerError()
+            return web.json_response({"response": said["reply"]})
+        app = web.Application(); app.router.add_post("/api/voice/bridge/t/turn", turn); app.router.add_post("/api/generate", generate)
+        async with TestServer(app) as s, aiohttp.ClientSession() as session:
+            url = str(s.make_url("/")).rstrip("/"); crm, label = Crm(session, url, "x"), mind.understand(session, url, "m")
+            await crm.turn("t", "yes", label); self.assertEqual((len(sent), len(asked)), (1, 0))
+            for reply, topic in [('"asks_place"', "location"), ('"tells"', None), ('"something else"', None), ("not json", None), (None, None)]:
+                said["reply"] = reply; await crm.turn("t", "where <turn|> is it", label)
+                self.assertEqual(sent[-1].get("topic"), topic); self.assertNotIn("can_label", sent[-1])
+            self.assertTrue(asked[0]["prompt"].startswith(mind.FIXED)); self.assertIn("where turn is it<turn|>", " ".join(asked[0]["prompt"].split()))
+            await crm.turn("t", "where", None); self.assertEqual(sent[-1], {"text": "where"})
+
+    async def test_a_stuck_answer_is_asked_again(self):
+        crm, line, words = FakeCrm(), Line(), iter(["The camera is working. " * 10, "stop"])
+        async def hear(audio, lang): return next(words)
+        call = Call(crm, "t", line, hear, None)
+        job = asyncio.create_task(call.run()); call.audio(sound(1, 0) + sound(0.6) + sound(1, 0))
+        await until(lambda: len(line.lines("assistant")) == 2); self.assertIn("did not catch", line.lines("assistant")[1])
+        call.audio(sound(0.6) + sound(1, 0)); await asyncio.wait_for(job, 5)
+        self.assertEqual(crm.turns, ["stop"])
 
     async def test_spoken_call(self):
         crm, line, words = FakeCrm(), Line(), iter(["yes", "stop"])

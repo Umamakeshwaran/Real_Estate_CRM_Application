@@ -1,7 +1,8 @@
 import type { Db, Q } from './db.ts';
 import { audit, bad, conflict, DAY, log, newToken, normalisePhone, notFound, setting } from './lib.ts';
 import { checkCall, type CallingSettings, type Purpose, type Verdict } from './compliance.ts';
-import { aiReady, greeting, LANGUAGES, outcomeOf, reply, summarise, type Ctx, type State, type Turn } from './dialogue.ts';
+import { aiReady, greeting, LANGUAGES, needsLabel, outcomeOf, reply, summarise, type Ctx, type State, type Turn } from './dialogue.ts';
+import type { Topic } from './questions.ts';
 
 export const calling = (q: Q) => setting<CallingSettings & Record<string, any>>(q, 'calling');
 
@@ -31,13 +32,14 @@ export async function scheduleCall(q: Q, i: { leadId: number; purpose: Purpose; 
 }
 
 async function contextOf(q: Q, call: any): Promise<Ctx> {
-  const [r] = await q(`SELECT c.name, p.name pname, p.locality, p.city, p.kind, p.rera_no, p.id pid, f.due_at
+  const [r] = await q(`SELECT c.name, p.name pname, p.locality, p.city, p.kind, p.rera_no, p.rera_status, p.rera_valid_until, p.id pid, f.due_at
     FROM leads l JOIN clients c ON c.id = l.client_id LEFT JOIN projects p ON p.id = l.project_id LEFT JOIN followups f ON f.id = $2 WHERE l.id = $1`, [call.lead_id, call.followup_id]);
-  const [u] = r.pid ? await q(`SELECT count(*)::int n, min(price) p FROM units WHERE project_id = $1 AND status = 'available'`, [r.pid]) : [];
+  const [u] = r.pid ? await q(`SELECT count(*)::int n, min(price) p, min(area_sqft) small, max(area_sqft) large FROM units WHERE project_id = $1 AND status = 'available'`, [r.pid]) : [];
   const company = await setting(q, 'company');
   return {
     company: company.name, clientName: r.name.split(' ')[0], purpose: call.purpose, language: call.language,
-    project: r.pid ? { name: r.pname, locality: r.locality, city: r.city, kind: r.kind, rera_no: r.rera_no, available: u.n, from_price: u.p } : null,
+    project: r.pid ? { name: r.pname, locality: r.locality, city: r.city, kind: r.kind, rera_no: r.rera_no, available: u.n, from_price: u.p && +u.p, min_sqft: u.small && +u.small, max_sqft: u.large && +u.large,
+      rera_valid: r.rera_status === 'registered' && +new Date(r.rera_valid_until) > Date.now() } : null,
     appointment: r.due_at ? new Intl.DateTimeFormat(`${call.language}-IN`, { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }).format(new Date(r.due_at)) : null,
   };
 }
@@ -63,13 +65,16 @@ async function block(q: Q, call: any, reason: string) {
   await log(q, call.lead_id, null, 'ai_call', `AI call blocked: ${reason}`, { call_id: call.id });
 }
 
-export async function takeTurn(db: Db, id: number, text: string, onError: (e: unknown) => void) {
+export async function takeTurn(db: Db, id: number, text: string, onError: (e: unknown) => void, label: { topic?: Topic; canLabel?: boolean } = {}) {
   const [call] = await db.q('SELECT * FROM voice_calls WHERE id = $1', [id]);
   if (!call) throw notFound('Call');
   if (call.status !== 'in_progress') throw conflict('This call is not in progress');
+  const ctx = await contextOf(db.q, call);
+  // The voice server can have a language model say what kind of words these are. Nothing is saved until it answers.
+  if (label.canLabel && !label.topic) { const question = needsLabel(ctx, call.state, text); if (question) return { label: question }; }
   await db.q(`INSERT INTO voice_turns (call_id,speaker,text) VALUES ($1,'client',$2)`, [id, text]);
   const turns = await db.q<Turn>('SELECT speaker, text FROM voice_turns WHERE call_id = $1 ORDER BY id', [id]);
-  const r = await reply(await contextOf(db.q, call), call.state, turns, onError);
+  const r = await reply(ctx, call.state, turns, onError, label.topic);
   await db.q(`INSERT INTO voice_turns (call_id,speaker,text) VALUES ($1,'assistant',$2)`, [id, r.text]);
   await db.q('UPDATE voice_calls SET state = $2::jsonb WHERE id = $1', [id, JSON.stringify(r.state)]);
   if (r.end) await finishCall(db, id);
@@ -78,7 +83,7 @@ export async function takeTurn(db: Db, id: number, text: string, onError: (e: un
 
 export async function optOut(q: Q, clientId: number, channel: string, userId: number | null) {
   await q('UPDATE clients SET opted_out_at = COALESCE(opted_out_at, now()), opt_out_channel = $2 WHERE id = $1', [clientId, channel]);
-  await q('UPDATE consents SET revoked_at = now() WHERE client_id = $1 AND revoked_at IS NULL', [clientId]);
+  await q('UPDATE consents SET revoked_at = $2 WHERE client_id = $1 AND revoked_at IS NULL', [clientId, new Date()]);
   await q(`UPDATE voice_calls SET status = 'cancelled', block_reason = 'Client opted out' WHERE status IN ('scheduled','ready','dialling') AND lead_id IN (SELECT id FROM leads WHERE client_id = $1)`, [clientId]);
   await audit(q, userId, 'opt_out', 'client', clientId, { channel });
 }
@@ -93,7 +98,7 @@ export async function finishCall(db: Db, id: number, gaveUp?: State['gave_up']) 
     const silent = n === 0 && !gaveUp;
     const partial = !silent && !gaveUp && s.step < 2 && !s.opted_out && !s.wants_human && !s.not_interested && !s.callback && !s.visit_confirmed && !s.feedback;
     const outcome = silent ? 'no_reply' : partial ? 'ended_early' : outcomeOf(s, purpose);
-    const summary = silent ? 'The client did not speak.' : partial ? 'The call ended before the client shared anything.' : summarise(s, purpose);
+    const summary = silent ? 'The client did not speak.' : partial ? 'The call ended before the client shared anything.' + (s.questions?.length ? ` They asked: ${s.questions.map((x) => `"${x}"`).join(', ')}.` : '') : summarise(s, purpose);
     await q(`UPDATE voice_calls SET status = 'completed', ended_at = now(), outcome = $2, summary = $3 WHERE id = $1`, [id, outcome, summary]);
     const [lead] = await q('SELECT l.*, st.kind stage_kind FROM leads l JOIN stages st ON st.key = l.stage_key WHERE l.id = $1 FOR UPDATE OF l', [call.lead_id]);
     await q(`UPDATE leads SET interest = COALESCE($2, interest), property_type = COALESCE($3, property_type), preferred_location = COALESCE(preferred_location, $4),
@@ -112,6 +117,7 @@ export async function finishCall(db: Db, id: number, gaveUp?: State['gave_up']) 
     if (outcome === 'technical') await task('call', 'The AI call broke off. Call the client', 0.5);
     if (outcome === 'visit_requested') await task('call', `Confirm site visit${s.visit_preference ? `, client prefers: ${s.visit_preference}` : ', ask for a day and time'}`, 2);
     if (outcome === 'reschedule_requested') await task('call', `Reschedule site visit${s.visit_preference ? `, client prefers: ${s.visit_preference}` : ''}`, 2);
+    if (s.questions?.length && !['opted_out', 'human_requested', 'not_interested'].includes(outcome)) await task('call', `Answer the client: ${s.questions.join(' / ')}`.slice(0, 300), 2);
     if (purpose === 'visit_confirm' && call.followup_id && outcome === 'visit_confirmed') await q('UPDATE followups SET client_confirmed = true WHERE id = $1', [call.followup_id]);
     // Only early open stages move by themselves. Everything later is a person's decision.
     const next = outcome === 'visit_booked' ? 'site_visit' : outcome === 'visit_requested' || outcome === 'requirements_collected' ? 'interested' : null;

@@ -54,6 +54,8 @@ export async function addConsent(q: Q, clientId: number, c: { channel: string; b
     await q('UPDATE clients SET opted_out_at = NULL, opt_out_channel = NULL WHERE id = $1', [clientId]);
   }
   const { notice_version } = (await q(`SELECT value FROM settings WHERE key = 'calling'`))[0].value;
+  // The app's clock, because the app also checks the consent. The database's clock can be some milliseconds ahead.
+  const at = new Date();
   await q(`INSERT INTO consents (client_id,channel,basis,origin,evidence,notice_version,dlt_ref,obtained_at,expires_at,recorded_by)
-    VALUES ($1,$2,$3::text,$4,$5,$6,$7,now(), CASE WHEN $3::text = 'inquiry' THEN now() + interval '7 days' END,$8)`, [clientId, c.channel, c.basis, c.origin, c.evidence, notice_version, c.dlt_ref, userId]);
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [clientId, c.channel, c.basis, c.origin, c.evidence, notice_version, c.dlt_ref, at, c.basis === 'inquiry' ? new Date(+at + 7 * 86_400_000) : null, userId]);
 }

@@ -19,8 +19,14 @@ class Crm:
     async def start(self, token):
         return await self._send("POST", f"{token}/start", {})
 
-    async def turn(self, token, text):
-        return await self._send("POST", f"{token}/turn", {"text": text[:2000]})
+    async def turn(self, token, text, label=None):
+        """`label` says what kind of words these are. It is used only when the CRM cannot tell by itself."""
+        body = {"text": text[:2000]}
+        answer = await self._send("POST", f"{token}/turn", body | ({"can_label": True} if label else {}))
+        if "label" not in answer:
+            return answer
+        topic = await label(answer["label"], text)
+        return await self._send("POST", f"{token}/turn", body | ({"topic": topic} if topic and topic != "answer" else {}))
 
     async def end(self, token, reason=None):
         return await self._send("POST", f"{token}/end", {"reason": reason} if reason else {})

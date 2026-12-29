@@ -52,18 +52,29 @@ async def windows_languages():
     return {line.strip()[:2] for line in (await powershell(VOICES + "$all | ForEach-Object { $_.Language }")).splitlines() if line.strip()}
 
 
+SPOKEN = {}  # the assistant says the same sentences on every call, so each is made once and kept in memory only
+
+
 async def windows_voice(text, lang):
     """A voice installed in Windows, an Indian one if there is a choice. Free and offline, for trying the conversation only."""
+    audio = SPOKEN.get((lang, text)) or await windows_sound(text, lang)
+    if audio:
+        SPOKEN[lang, text] = audio
+        if len(SPOKEN) > 100:
+            del SPOKEN[next(iter(SPOKEN))]
+    for i in range(0, len(audio), 4800):
+        yield audio[i:i + 4800]
+
+
+async def windows_sound(text, lang):
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "say.wav"
         await powershell(SAY, SAY_FILE=str(file), SAY_TEXT=text, SAY_LANG=lang)
         if not file.exists():
-            return  # Windows has no voice for this language, so the words are only shown
+            return b""  # Windows has no voice for this language, so the words are only shown
         with wave.open(str(file)) as w:
             rate, sound = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), "<i2")
     loud = np.flatnonzero(np.abs(sound.astype(int)) > 200)
     sound = sound[:loud[-1] + rate // 10] if len(loud) else sound  # Windows adds a long silence at the end
     count = len(sound) * 24000 // rate
-    audio = np.interp(np.arange(count) * rate / 24000, np.arange(len(sound)), sound).astype("<i2").tobytes()
-    for i in range(0, len(audio), 4800):
-        yield audio[i:i + 4800]
+    return np.interp(np.arange(count) * rate / 24000, np.arange(len(sound)), sound).astype("<i2").tobytes()

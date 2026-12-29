@@ -6,9 +6,10 @@
 
 The last two need a graphics card and have NOT yet run on one: test them on the rented machine first.
 """
-import asyncio, os, sys, threading
+import asyncio, os, re, sys, threading
 from pathlib import Path
 from aiohttp import web
+from answers import sure
 
 VOICES = {"ta": "Kayal", "hi": "Ishwari", "en": "Kayal"}  # replace with the best-scoring voices from the voice test
 
@@ -45,9 +46,15 @@ def load_tamil(folder=MODELS / "indicconformer-ta"):
         picture = numpy.log(bands @ (numpy.abs(numpy.fft.rfft(columns)) ** 2).T + 2**-24)
         picture = (picture - picture.mean(1, keepdims=True)) / (picture.std(1, ddof=1, keepdims=True) + 1e-5)
         scores = model.run(None, {"audio_signal": picture[None].astype("f"), "length": numpy.array([picture.shape[1]])})[0][0]
-        best = numpy.column_stack([scores[:, first:first + 256], scores[:, -1]]).argmax(1)
+        scores = numpy.column_stack([scores[:, first:first + 256], scores[:, -1]])
+        best, top = scores.argmax(1), scores.max(1, keepdims=True)
+        chance = 1 / numpy.exp(scores - top).sum(1)
         kept = [b for i, b in enumerate(best) if b not in (0, 256) and (i == 0 or b != best[i - 1])]
-        return "".join(pieces[first + b] for b in kept).replace("\u2581", " ").strip()
+        text = "".join(pieces[first + b] for b in kept).replace("\u2581", " ").strip()
+        # It often writes "lakh" as a word that does not exist, or as "loss". On these calls both mean lakh.
+        text = re.sub(r"(?<!\S)(?:நட்சம்|நட்டம்)(?!\S)", "லட்சம்", text)
+        # Clear answers score 0.7 or more, garbled ones below 0.5.
+        return sure(text, bool(text) and chance[best != 256].mean() < 0.6)
     return hear
 
 
@@ -73,7 +80,9 @@ def load_hear_pc(folder=MODELS / "whisper-small.en"):
         frames[0] = min(3000, max(800, len(sound) // 160 + 300))
         parts, _ = model.transcribe(sound, language="en", beam_size=1, temperature=0, max_new_tokens=80, vad_filter=True,
                                     condition_on_previous_text=False, without_timestamps=True, initial_prompt=hint)
-        return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.8)
+        parts = [p for p in parts if p.no_speech_prob < 0.8]
+        # Clear answers score above -0.6. Another language or two people talking scores about -1.
+        return sure(" ".join(p.text.strip() for p in parts), any(p.avg_logprob < -0.9 for p in parts))
     hear(b"\0" * 32000, "en")
     return hear
 

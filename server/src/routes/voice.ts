@@ -3,6 +3,7 @@ import type { Db } from '../db.ts';
 import type { App } from '../app.ts';
 import { audit, conflict, HttpError, leadFor, need, notFound, safeEqual, scope } from '../lib.ts';
 import { calling, finishCall, scheduleCall, startCall, takeTurn, verdictFor } from '../voice.ts';
+import { TOPICS } from '../questions.ts';
 
 const id = (r: any) => z.coerce.number().int().parse(r.params.id);
 const Purpose = z.enum(['requirements', 'visit_confirm', 'feedback']);
@@ -26,8 +27,8 @@ export const voiceRoutes = {
     });
     app.post('/voice/bridge/:token/start', async (req) => { const c = await byToken(req); return { ...(await startCall(db, c.id)), language: c.language }; });
     app.post('/voice/bridge/:token/turn', async (req) => {
-      const c = await byToken(req), { text } = z.object({ text: z.string().trim().min(1).max(2000) }).parse(req.body);
-      return takeTurn(db, c.id, text, (e) => req.log.error(e));
+      const c = await byToken(req), { text, topic, can_label } = z.object({ text: z.string().trim().min(1).max(2000), topic: z.enum(TOPICS).optional(), can_label: z.boolean().optional() }).parse(req.body);
+      return takeTurn(db, c.id, text, (e) => req.log.error(e), { topic, canLabel: can_label });
     });
     app.post('/voice/bridge/:token/end', async (req) => {
       const { reason } = z.object({ reason: z.enum(['not_understood', 'technical']).optional() }).parse(req.body ?? {});

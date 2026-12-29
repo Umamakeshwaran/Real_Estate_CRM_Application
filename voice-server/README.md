@@ -17,6 +17,8 @@ On this kind of computer you **type** the client's words. Replies are spoken by 
 
 Free, from Microsoft, and it works offline. In Windows: **Settings > Time & Language > Speech > Manage voices > Add voices**, choose **Tamil (India)** or **Hindi**, and press **Add**. When it has finished, press **Refresh** on the test phone. **Test sound** there checks your speaker. These voices are for trying the conversation on this computer. They sound robotic, and are not meant for real calls.
 
+The assistant asks again when the speech model repeats one sentence over and over, or is only guessing. After three misses in a row a person is asked to call. Requests to stop or to speak to a person always go through. A clear sentence that has nothing to do with the question is still accepted as an answer.
+
 Use headphones if you can. The assistant ignores the quiet echo of its own voice, but a loud speaker close to the microphone can still make it interrupt itself.
 
 ### Speak instead of typing, in English and Tamil
@@ -97,6 +99,28 @@ CRM_URL=... VOICE_BRIDGE_SECRET=... EARS_URL=http://127.0.0.1:8101 VOICE_URL=htt
 ```
 
 The test phone answers only its own machine, so reach it from your desk through SSH: `ssh -L 8100:127.0.0.1:8100 user@machine`. Use the same `VOICE_BRIDGE_SECRET` as the CRM and never put it in a file that goes to GitHub.
+
+## Questions from the client
+
+The assistant can answer "where is it?", "what does it cost?", "how big is it?", "is anything left?" and "is it RERA registered?".
+
+1. The CRM's own rules read the words first. "Yes", "60 lakhs", a day and time, or "stop" never wait for a model.
+2. If they cannot tell, a small language model picks one label, such as `price` ([mind.py](mind.py)). It never writes what the client hears.
+3. The CRM answers in fixed wording with facts from the project linked to the lead ([questions.ts](../server/src/questions.ts)), then asks its own question again. Anything it does not know goes to the advisor as a follow-up.
+4. When something sounds like a request to stop the calls but is not clear, the assistant asks "Should we stop calling you?". Only a clear "no" goes on with the call.
+5. Talk that has nothing to do with the call is asked about once, then left out of the record.
+
+`npm run voice:demo` uses this when Ollama is running and has `gemma4:e2b` (`ollama pull gemma4:e2b`, 4.6 GB). Otherwise, set `MIND_URL` and `MIND_MODEL`. Without them the call follows the fixed script.
+
+Measured on an Intel i7-6820HQ, processor only: about 0.8 seconds a label, and 22 of 25 sentences right that had not been used to tune it. These were typed, not spoken.
+
+**Tamil stop requests**, spoken by the Windows voice with and without noise, 8 phrases not used for tuning, 40 clips: 32 were caught or checked with the client, 5 were asked again and 3 were missed. This is not yet safe for real clients. Every live call also needs a way to stop that does not depend on listening, such as pressing 9.
+
+Names of projects and places are read as they are written in the CRM, also in Tamil calls.
+
+## More than one call at once
+
+The test phone takes one call at a time. Set `MAX_CALLS` to allow more, for example `MAX_CALLS=4`. Measurements for the development machine are in [the calling plan](../docs/AI_CALLING_PLAN.md#this-development-machine).
 
 ## Tests
 

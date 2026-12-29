@@ -15,7 +15,7 @@ import aiohttp
 from aiohttp import web
 from call import Call
 from crm import Crm
-import engines
+import engines, mind
 
 HERE = Path(__file__).resolve().parent
 LOCAL = {"127.0.0.1", "localhost", "[::1]"}
@@ -48,7 +48,7 @@ async def local_only(request, handler):
     return await handler(request)
 
 
-def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), most=1, **limits):
+def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), most=1, mind_url="", mind_model="", **limits):
     app = web.Application(middlewares=[local_only])
     busy, uses = set(), {}
 
@@ -57,7 +57,11 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
             uses["crm"] = Crm(session, crm_url, secret)
             uses["ears"] = engines.ears(session, ears_url) if ears_url else None
             uses["voice"] = engines.windows_voice if voice_url == "windows" else engines.voice(session, voice_url) if voice_url else None
+            uses["label"] = mind.understand(session, mind_url, mind_model) if mind_url and mind_model else None
+            loading = asyncio.create_task(uses["label"].ready()) if uses["label"] else None
             yield
+            if loading:
+                loading.cancel()
 
     async def page(_):
         return web.FileResponse(HERE / "phone.html")
@@ -95,7 +99,7 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
             if not chosen:
                 await line.tell("blocked", text="This call is no longer waiting.")
                 return ws
-            call = Call(uses["crm"], chosen["token"], line, uses["ears"], uses["voice"], hears=hears, **limits)
+            call = Call(uses["crm"], chosen["token"], line, uses["ears"], uses["voice"], hears=hears, label=uses["label"], **limits)
 
             async def talk():
                 await call.run()
@@ -125,4 +129,4 @@ if __name__ == "__main__":
     if not os.environ.get("CRM_URL") or not os.environ.get("VOICE_BRIDGE_SECRET"):
         sys.exit(__doc__)
     e = os.environ
-    web.run_app(build(e["CRM_URL"], e["VOICE_BRIDGE_SECRET"], e.get("EARS_URL", ""), e.get("VOICE_URL", ""), tuple(e.get("EARS_LANGUAGES", "en,ta,hi").split(","))), host="127.0.0.1", port=int(e.get("PORT", 8100)))
+    web.run_app(build(e["CRM_URL"], e["VOICE_BRIDGE_SECRET"], e.get("EARS_URL", ""), e.get("VOICE_URL", ""), tuple(e.get("EARS_LANGUAGES", "en,ta,hi").split(",")), int(e.get("MAX_CALLS", 1)), e.get("MIND_URL", ""), e.get("MIND_MODEL", "")), host="127.0.0.1", port=int(e.get("PORT", 8100)))

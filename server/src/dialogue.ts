@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Purpose } from './compliance.ts';
 import { english } from './loanwords.ts';
 import { digits } from './numbers.ts';
+import { answer, settle, type Topic } from './questions.ts';
 import { mentionsTime, parseWhen } from './when.ts';
 
 export const LANGUAGES: Record<string, { name: string; scripted: boolean }> = {
@@ -15,7 +16,7 @@ export const aiReady = () => !!process.env.ANTHROPIC_API_KEY;
 
 export interface Ctx {
   company: string; clientName: string; purpose: Purpose; language: string;
-  project: null | { name: string; locality: string; city: string; kind: string; rera_no: string | null; available: number; from_price: number | null };
+  project: null | { name: string; locality: string; city: string; kind: string; rera_no: string | null; available: number; from_price: number | null; min_sqft?: number | null; max_sqft?: number | null; rera_valid?: boolean };
   appointment: string | null;
 }
 export interface State {
@@ -27,6 +28,12 @@ export interface State {
   visit_wanted?: boolean;
   /** The property question has been asked a second time. */
   asked_again?: boolean;
+  /** Questions a person still has to answer, in the client's words. */
+  questions?: string[];
+  /** The client has already said one thing that had nothing to do with the question. */
+  wandered?: boolean;
+  /** The client has just been asked whether the calls should stop. */
+  maybe_stop?: boolean;
   /** Set by the voice server when it could not finish the conversation. */
   gave_up?: 'not_understood' | 'technical';
 }
@@ -44,6 +51,8 @@ const T = {
   },
   type: { en: 'Are you looking for a plot, an apartment, a villa or a commercial space, and in which area?', hi: 'आप प्लॉट, फ्लैट, विला या दुकान में से क्या देख रहे हैं, और किस इलाके में?', ta: 'நீங்கள் மனை, அடுக்குமாடி வீடு, வில்லா அல்லது வணிக இடம், எதைத் தேடுகிறீர்கள்? எந்தப் பகுதியில்?' },
   typeAgain: { en: 'Which one would you like: a plot, an apartment, a villa or a shop? And in which area?', hi: 'प्लॉट, फ्लैट, विला या दुकान, इनमें से क्या चाहिए? और किस इलाके में?', ta: 'மனை, அடுக்குமாடி வீடு, வில்லா, கடை, இதில் எது வேண்டும்? எந்தப் பகுதியில்?' },
+  stopCheck: { en: 'Should we stop calling you? Please say yes or no.', hi: 'क्या हम आपको कॉल करना बंद कर दें? कृपया हाँ या नहीं कहें।', ta: 'இனி உங்களை அழைக்க வேண்டாமா? ஆம் அல்லது இல்லை என்று சொல்லுங்கள்.' },
+  unrelated: { en: 'Sorry, I did not follow that.', hi: 'माफ़ कीजिए, मैं यह समझ नहीं पाई।', ta: 'மன்னிக்கவும், அது எனக்குப் புரியவில்லை.' },
   budget: { en: 'What is the most you would like to spend, in lakhs or crores?', hi: 'आपका अधिकतम बजट कितने लाख या करोड़ है?', ta: 'உங்கள் அதிகபட்ச பட்ஜெட் எத்தனை லட்சம் அல்லது கோடி?' },
   budgetAgain: { en: 'Sorry, I missed the amount. For example, "60 lakhs". You can also say "skip".', hi: 'माफ़ कीजिए, राशि समझ नहीं आई। जैसे "60 लाख"। आप "छोड़ो" भी कह सकते हैं।', ta: 'மன்னிக்கவும், தொகை புரியவில்லை. உதாரணமாக "60 லட்சம்". "வேண்டாம்" என்றும் சொல்லலாம்.' },
   visit: { en: 'Would you like to visit the site? If yes, tell me a day and time that suits you.', hi: 'क्या आप साइट देखने आना चाहेंगे? अगर हाँ, तो कौन सा दिन और समय ठीक रहेगा?', ta: 'இடத்தை நேரில் பார்க்க விரும்புகிறீர்களா? ஆம் எனில், எந்த நாள், எந்த நேரம் வசதியாக இருக்கும்?' },
@@ -64,7 +73,11 @@ const T = {
 };
 
 // Opt-out and human requests are matched here for every engine, so a model can never miss or override them.
-const OPT_OUT = /(?<!बस )स्टॉप|(?<!\b(?:bus|metro|tram|full) )\bstop\b|do ?n.?t call|do not call|never call|unsubscribe|remove (me|my number)|opt.?out|बंद कर|कॉल मत|फ़?ोन मत|फोन मत|मत कर|நிறுத்து(?!ம)|நிறுத்தவும்|அழைக்க வேண்டாம்|அழைக்காதீ|கூப்பிட வேண்டாம்|(?:அழைக்க|கூப்பிட) வேணாம்|(?:அழைக்கா|கூப்பிடா)த[ீிே]|(?:கால்|போன்|ஃபோன்|call|phone|தொந்தரவு)\S*\s+(?:\S+\s+)?(?:பண்ணாத[ீிே]|செய்யாத[ீிே]|(?:பண்ண|செய்ய) (?:வேண்டாம்|வேணாம்))|(?:कॉल|फ़?ोन) (?:न|ना|नहीं) (?:करें|करो|करना|करिए|कीजिए)|(?:కాల్|ఫోన్) చేయ(?:కండి|వద్దు|ొద్దు)|ఆపండి|(?:ಕರೆ|ಕಾಲ್|ಫೋನ್) ಮಾಡಬೇಡಿ|ನಿಲ್ಲಿಸಿ|വിളിക്ക(?:രുത്|ണ്ട|േണ്ട)|നിർത്തൂ|നിർത്തുക|(?:कॉल|फोन) करू नका|(?:কল|ফোন) করবেন না|বন্ধ করুন|(?:કોલ|કૉલ|ફોન) (?:ન કરો|ના કરો|કરશો નહીં)|બંધ કરો/i;
+const OPT_OUT = /(?<!बस )स्टॉप|(?<!\b(?:bus|metro|tram|full) |(?:பஸ்|பாஸ்|பேருந்து) )\bstop\b|do ?n.?t call|do not call|never call|unsubscribe|remove (me|my number)|opt.?out|बंद कर|कॉल मत|फ़?ोन मत|फोन मत|मत कर|நிறுத்து(?!ம)|நிறுத்தவும்|அழைக்க வேண்டாம்|அழைக்காதீ|கூப்பிட வேண்டாம்|(?:அழைக்க|கூப்பிட) வேணாம்|(?:அழைக்கா|கூப்பிடா)த[ீிே]|(?:கால்|போன்|ஃபோன்|call|phone|தொந்தரவு)\S*\s+(?:\S+\s+)?(?:பண்ணாத[ீிே]|செய்யாத[ீிே]|(?:பண்ண|செய்ய) (?:வேண்டாம்|வேணாம்))|(?:कॉल|फ़?ोन) (?:न|ना|नहीं) (?:करें|करो|करना|करिए|कीजिए)|(?:కాల్|ఫోన్) చేయ(?:కండి|వద్దు|ొద్దు)|ఆపండి|(?:ಕರೆ|ಕಾಲ್|ಫೋನ್) ಮಾಡಬೇಡಿ|ನಿಲ್ಲಿಸಿ|വിളിക്ക(?:രുത്|ണ്ട|േണ്ട)|നിർത്തൂ|നിർത്തുക|(?:कॉल|फोन) करू नका|(?:কল|ফোন) করবেন না|বন্ধ করুন|(?:કોલ|કૉલ|ફોન) (?:ન કરો|ના કરો|કરશો નહીં)|બંધ કરો/i;
+// What the Tamil speech model writes when a stop request is not heard clearly. The client is asked, and only a clear "no" goes on with the call.
+// The same words are let through by voice-server/answers.py.
+const MAYBE_STOP = /(?:கால்|கல்|போன்|ஃபோன்|அழைப்பு)\S*\s+(?:\S+\s+)?(?:வேண்டாம்|வேணாம்)|(?:பிட|பெட்)\S*\s+(?:அது\s+)?எங்க|(?:அழைக்க|கூப்பிட|கூப்ப)\s*(?:வே(?!ண்டும்|ணும்)|ம்(?![\u0b80-\u0bff]))|அழைக்காத|அழைக்காது|கூப்பிடாத|கூப்பிட(?:ும்)? அது|பண்ணாத|[இநி]+[ரற]ுத்து|ரத்துங்க|ரஸ்ட|^\s*ஸ்ட(?:ா|ார்|ார்ட்?|ப்)?(?:\s+பண்ணு\S*)?[\s.!]*$/;
+const GO_ON = /^(?:no|nope|nah|continue|go on|नहीं|जी नहीं|இல்ல|பேசலாம்|பேசுங்க|தொடர)/i;
 const HUMAN = /\b(agent|human|real person|person|representative|executive|manager)\b|एजेंट|व्यक्ति से|इंसान|आदमी से|ஏஜென்ட|ஏஜெண்ட|நபரிடம்|மனிதரிடம்|ஆ(?:ள்|ளு|ளுங்க) ?கிட்ட|யாராவது\S* (?:ஒருத்தர் ?)?கிட்ட|யார்கிட்டயாவது|ஆலோசகரிடம் பேச|ఏజెంట|మనిషితో|ಏಜೆಂಟ|ವ್ಯಕ್ತಿಯೊಂದಿಗೆ|ഏജന്റ|വ്യക്തിയോട്|माणसाशी|এজেন্ট|মানুষের (?:সঙ্গে|সাথে)|એજન્ટ|માણસ સાથે/i;
 const NOT_INT = /not interested|no longer (interested|looking)|already bought|रुचि नहीं|इंटरेस्ट नहीं|नहीं चाहिए|ஆர்வம் இல்லை|விருப்பம் இல்லை|தேவையில்லை/i;
 const BUSY = /அப்புறம்|மீட்டிங்|வண்டி ஓட்ட|\bbusy\b|call (me )?(back )?later|not (now|a good time)|driving|in a meeting|बाद में|व्यस्त|अभी नहीं|பிறகு|பிஸி|இப்போது முடியாது|இப்போ முடியாது/i;
@@ -73,6 +86,13 @@ const NO = /^(no|nope|nah|not really|नहीं|जी नहीं|ना|இ
 const YES = /^(?:yes|yeah|yep|ok|okay|sure|correct|right|fine|perfect|please do|book it|ஆமா|ஆம்|சரி|ஓகே|உறுதி|हाँ|हां|जी|ठीक|सही|ओके|बिल्कुल)(?![a-z])/i;
 // An answer that is only "yes" says nothing when the question was which, where or when.
 const ONLY_YES = /^(?:(?:yes|yeah|yep|ok|okay|sure|please|correct|right|fine|h?mm+|ஆமா(?:ம்|ங்க)?|ஆம்|சரி(?:ங்க)?|ஓகே|ம்+|हाँ|हां|जी|ठीक|है|ओके|बिल्कुल)[\s.,!।]*)+$/iu;
+/** "Hello?", or a greeting and one more word such as a name. It answers nothing, so the question is asked again. */
+const GREETING = /^(?:hello+|hi|hey|good (?:morning|afternoon|evening)|ஹலோ|ஹாய்|வணக்கம்|हैलो|हेलो|नमस्ते|नमस्कार)(?![\p{L}\p{M}])[\s.,!?।]*/iu;
+function onlyGreets(text: string) {
+  let rest = text.trim(), n = 0;
+  while (GREETING.test(rest)) { rest = rest.replace(GREETING, ''); n++; }
+  return n > 0 && rest.split(/\s+/).length < 2 && !YES.test(rest) && !NO.test(rest) && !parseType(rest) && !parseBudget(rest);
+}
 const SKIP = /\bskip\b|छोड़|வேண்டாம்|not sure|don.?t know|पता नहीं|தெரியாது/i;
 
 /** "60 lakhs", "seventy lakhs", "सवा करोड़", "50 to 60 லட்சம்" -> rupees (upper figure). */
@@ -118,14 +138,73 @@ export function spokenTime(iso: string, language: string) {
   return `${day} at ${time} ${h < 12 ? 'am' : 'pm'}`;
 }
 
-export function scriptedReply(ctx: Ctx, prev: State, said: string, now = new Date()): Reply {
+/** What the assistant asked last, so it can ask it again. */
+function asked(ctx: Ctx, s: State): keyof typeof T {
+  if (ctx.purpose === 'feedback') return 'feedback';
+  if (ctx.purpose === 'visit_confirm') return s.step < 2 ? 'confirm' : s.step === 2 ? 'resched' : 'whenAgain';
+  return (['type', 'type', 'budget', 'budgetAgain', 'visit', 'visitCheck', 'whenAgain'] as const)[s.step] ?? 'visit';
+}
+const say = (ctx: Ctx, s: State, key: keyof typeof T) => { const l = lang(ctx.language), t = T[key][l]; return typeof t === 'function' ? t(ctx, s.visit_at ? spokenTime(s.visit_at, l) : '') : t; };
+
+/** Checks an unclear stop request with the client. */
+function stopCheck(ctx: Ctx, prev: State, text: string): Reply | null {
+  const s: State = { ...prev, maybe_stop: false }, l = lang(ctx.language);
+  if (prev.maybe_stop) {
+    if (!GO_ON.test(text.trim())) return { text: T.optout[l], state: { ...s, opted_out: true }, end: true };
+    s.step = Math.max(1, s.step);
+    return { text: say(ctx, s, asked(ctx, s)), state: s, end: false };
+  }
+  return MAYBE_STOP.test(text) ? checkStop(ctx, prev) : null;
+}
+const checkStop = (ctx: Ctx, s: State): Reply => ({ text: T.stopCheck[lang(ctx.language)], state: { ...s, maybe_stop: true }, end: false });
+
+/** True when the words plainly answer the question. Anything the client says in answer to "which area" can be a place name, so that one never is. */
+function plainAnswer(ctx: Ctx, s: State, text: string) {
+  const t = text.trim();
+  if (globalIntent(text, s, ctx.language) || stopCheck(ctx, s, text) || NOT_INT.test(text) || ONLY_YES.test(t)) return true;
+  if (s.step === 0) return BUSY.test(text) || NO.test(t) || (YES.test(t) && !t.includes('?') && t.split(/\s+/).length < 6);
+  if (ctx.purpose === 'visit_confirm') return mentionsTime(text) || (NO.test(t) && t.split(/\s+/).length < 4);
+  if (s.step === 1) return false;
+  if (s.step < 4) return !!parseBudget(text) || SKIP.test(text);
+  return mentionsTime(text) || (NO.test(t) && t.split(/\s+/).length < 4);
+}
+/** The question to show the language model, or null when the rules need no help. Feedback is taken as it comes. */
+export function needsLabel(ctx: Ctx, s: State, said: string): string | null {
+  return ctx.purpose === 'feedback' || aiReady() || (s.step > 0 && onlyGreets(english(said))) || plainAnswer(ctx, s, english(said)) ? null : s.step === 0 ? 'Is this a good time to talk?' : say({ ...ctx, language: 'en' }, s, asked(ctx, s));
+}
+
+function sideStep(ctx: Ctx, prev: State, said: string, label: Topic): Reply | null {
+  const s: State = { ...prev }, text = english(said), topic = settle(label, text);
+  if (!topic || ctx.purpose === 'feedback' || plainAnswer(ctx, s, text)) return null;
+  if (topic !== 'unrelated') {
+    // Someone who wants a plot is not quoted the price of a flat.
+    const fits = !s.property_type || s.property_type === ctx.project?.kind;
+    const a = answer(fits ? ctx : { ...ctx, project: null }, topic, lang(ctx.language));
+    if (a.open) s.questions = [...(s.questions ?? []), said.slice(0, 200)].slice(-5);
+    if (s.step === 0) s.step = 1;
+    return { text: `${a.text} ${say(ctx, s, asked(ctx, s))}`, state: s, end: false };
+  }
+  // The rules know better than a label when they recognise a property type.
+  if (s.step === 0 || (ctx.purpose === 'requirements' && s.step === 1 && parseType(text))) return null;
+  if (!s.wandered) { s.wandered = true; return { text: `${T.unrelated[lang(ctx.language)]} ${say(ctx, s, asked(ctx, s))}`, state: s, end: false }; }
+  // Twice is enough. Move on without writing the words down as an answer.
+  if (ctx.purpose === 'requirements' && s.step < 4) { s.step = s.step === 1 ? 2 : 4; s.wandered = false; return { text: say(ctx, s, asked(ctx, s)), state: s, end: false }; }
+  s.gave_up = 'not_understood';
+  return { text: say(ctx, s, 'human'), state: s, end: true };
+}
+
+export function scriptedReply(ctx: Ctx, prev: State, said: string, now = new Date(), topic?: Topic): Reply {
+  const early = globalIntent(said, prev, ctx.language) ?? stopCheck(ctx, prev, english(said));
+  if (early) return early;
+  if (topic === 'stop') return checkStop(ctx, prev);
+  if (prev.step > 0 && onlyGreets(english(said))) topic = 'unrelated';
+  const aside = topic && sideStep(ctx, prev, said, topic);
+  if (aside) return aside;
   const text = english(said); // the rules read this; the lead keeps the client's own words
   const l = lang(ctx.language), s: State = { ...prev };
   const go = (key: keyof typeof T, end: boolean): Reply => {
     const t = T[key][l]; return { text: typeof t === 'function' ? t(ctx, s.visit_at ? spokenTime(s.visit_at, l) : '') : t, state: s, end };
   };
-  const g = globalIntent(text, s, ctx.language);
-  if (g) return g;
   if (NOT_INT.test(text)) { s.not_interested = true; s.interest = 'cold'; return go('lost', true); }
   if (s.step === 0) {
     if (BUSY.test(text) || NO.test(text.trim())) { s.callback = true; s.callback_at = parseWhen(text, now)?.toISOString(); return go('busy', true); }
@@ -224,15 +303,15 @@ ${JSON.stringify(facts)}`,
   return { text: o.reply, state: s, end: o.end_call || !!s.opted_out || turns.length > 30 };
 }
 
-export async function reply(ctx: Ctx, state: State, turns: Turn[], onError: (e: unknown) => void): Promise<Reply> {
+export async function reply(ctx: Ctx, state: State, turns: Turn[], onError: (e: unknown) => void, topic?: Topic): Promise<Reply> {
   const text = turns[turns.length - 1].text;
-  const fixed = globalIntent(text, state, ctx.language);
+  const fixed = globalIntent(text, state, ctx.language) ?? stopCheck(ctx, state, english(text));
   if (fixed) return fixed;
   if (aiReady() ) {
     try { return await claudeReply(ctx, state, turns); } catch (e) { onError(e); }
   }
   // A client who has already said several things should not be sent back to step 0.
-  return scriptedReply(ctx, state, text);
+  return scriptedReply(ctx, state, text, new Date(), topic);
 }
 
 const inr = (n: number) => (n >= 1e7 ? `₹${+(n / 1e7).toFixed(2)} crore` : `₹${+(n / 1e5).toFixed(2)} lakh`);
@@ -258,5 +337,5 @@ export function summarise(s: State, purpose: Purpose): string {
     not_understood: 'The assistant could not understand the client.', technical: 'The call stopped because of a technical problem.', requirements_collected: 'Client shared requirements.',
   };
   return [lead[out], s.property_type && `Looking for: ${s.property_type}.`, s.location && `In their words: "${s.location}".`, s.budget_max && `Budget up to ${inr(s.budget_max)}.`,
-    s.timeline && `Timeline: ${s.timeline}.`, out !== 'visit_booked' && s.visit_preference && `Preferred time: "${s.visit_preference}".`, s.feedback && `Feedback: "${s.feedback}".`].filter(Boolean).join(' ');
+    s.timeline && `Timeline: ${s.timeline}.`, out !== 'visit_booked' && s.visit_preference && `Preferred time: "${s.visit_preference}".`, s.feedback && `Feedback: "${s.feedback}".`, s.questions?.length && `Still to answer: ${s.questions.map((x) => `"${x}"`).join(', ')}.`].filter(Boolean).join(' ');
 }

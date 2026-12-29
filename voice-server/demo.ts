@@ -34,17 +34,21 @@ const listens = existsSync(python) && existsSync(path.join(import.meta.dirname, 
 const ears = listens ? spawn(python, ['worker.py', 'hear-pc'], { cwd: import.meta.dirname, stdio: ['ignore', 'ignore', 'inherit'] }) : null;
 ears?.on('exit', (code) => { if (code) console.error('The listening program stopped. Is port ' + earsPort + ' already in use?'); });
 process.on('exit', () => ears?.kill());
-const voice = spawn(listens ? python : windows ? 'py' : 'python3', ['server.py'], { cwd: import.meta.dirname, stdio: 'inherit', env: { ...process.env, CRM_URL: `http://127.0.0.1:${port}`, VOICE_BRIDGE_SECRET: secret, ...(listens && { EARS_URL: `http://127.0.0.1:${earsPort}`, EARS_LANGUAGES: tamil ? 'en,ta' : 'en' }), VOICE_URL: process.env.VOICE_URL ?? (windows ? 'windows' : '') } });
+// Questions such as "where is it?" are recognised by a small language model in Ollama, when it is there. Without it the call follows the fixed script.
+const mindUrl = 'http://127.0.0.1:11434', mindModel = process.env.MIND_MODEL ?? 'gemma4:e2b';
+const mind = await fetch(`${mindUrl}/api/tags`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json()).then((d: any) => d.models.some((m: any) => m.name === mindModel)).catch(() => false);
+const voice = spawn(listens ? python : windows ? 'py' : 'python3', ['server.py'], { cwd: import.meta.dirname, stdio: 'inherit', env: { ...process.env, CRM_URL: `http://127.0.0.1:${port}`, VOICE_BRIDGE_SECRET: secret, ...(mind && { MIND_URL: mindUrl, MIND_MODEL: mindModel }), ...(listens && { EARS_URL: `http://127.0.0.1:${earsPort}`, EARS_LANGUAGES: tamil ? 'en,ta' : 'en' }), VOICE_URL: process.env.VOICE_URL ?? (windows ? 'windows' : '') } });
 voice.on('error', () => { console.error('Python was not found. Install Python 3.11 or newer, then: py -m pip install aiohttp numpy'); process.exit(1); });
 voice.on('exit', (code) => process.exit(code ?? 0));
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { voice.kill(); process.exit(0); });
-console.log(`\nTest phone: http://127.0.0.1:${process.env.PORT ?? 8100}${listens ? `\n${tamil ? 'English and Tamil' : 'English'} calls listen to your microphone after about 15 seconds of loading. Open this address in Chrome or Edge.` : ''}\nPress Ctrl+C to stop. After each call, what the CRM saved appears here.\n`);
+console.log(`\nTest phone: http://127.0.0.1:${process.env.PORT ?? 8100}${listens ? `\n${tamil ? 'English and Tamil' : 'English'} calls listen to your microphone after about 15 seconds of loading. Open this address in Chrome or Edge.` : ''}\n${mind ? 'Clients can ask questions. The answers come from the CRM.' : `Questions from clients are not recognised: start Ollama with ${mindModel} first.`}\nPress Ctrl+C to stop. After each call, every line and what the CRM saved appear here. This is for made-up demo clients only.\n`);
 
 setInterval(async () => {
   for (const c of await db.q(`SELECT v.id, v.summary, l.id lead, s.name stage FROM voice_calls v JOIN leads l ON l.id = v.lead_id JOIN stages s ON s.key = l.stage_key WHERE v.status = 'completed'`)) {
     if (!watch.has(c.id)) continue;
     const [f] = await db.q(`SELECT title, to_char(due_at AT TIME ZONE 'Asia/Kolkata', 'Dy DD Mon, HH24:MI') due FROM followups WHERE lead_id = $1 AND status = 'pending' ORDER BY id DESC LIMIT 1`, [c.lead]);
-    console.log(`${watch.get(c.id)}\n  Summary: ${c.summary}\n  Status: ${c.stage}\n  Next follow-up: ${f ? `${f.title}, ${f.due}` : 'none'}\n`);
+    const said = await db.q('SELECT speaker, text FROM voice_turns WHERE call_id = $1 ORDER BY id', [c.id]);
+    console.log(`${watch.get(c.id)}\n${said.map((t) => `  ${t.speaker === 'client' ? 'Client heard as' : 'Assistant'}: ${t.text}`).join('\n')}\n  ---\n  Summary: ${c.summary}\n  Status: ${c.stage}\n  Next follow-up: ${f ? `${f.title}, ${f.due}` : 'none'}\n`);
     watch.delete(c.id);
   }
 }, 1000);

@@ -135,7 +135,7 @@ test('AI call: consent, conversation, CRM update, opt-out, re-consent rule', asy
 test('a call scheduled before an opt-out is blocked when it starts', async () => {
   const l = await newLead(); await call('divya', 'POST', `/clients/${l.client_id}/consents`, { basis: 'explicit', origin: 'client_initiated', evidence: 'Website form' });
   const c = await call('divya', 'POST', `/leads/${l.id}/voice-calls`, { purpose: 'requirements', language: 'en', at: middayTomorrow() });
-  await db.q('UPDATE consents SET revoked_at = now() WHERE client_id = $1', [l.client_id]);
+  await db.q('UPDATE consents SET revoked_at = $2 WHERE client_id = $1', [l.client_id, new Date()]);
   assert.ok((await call('divya', 'POST', `/voice-calls/${c.body.id}/start`)).body.blocked);
 });
 test('live mode cannot be switched on half configured; bridge needs its secret', async () => {
@@ -166,6 +166,16 @@ test('voice server: books the visit, sets the next follow-up and reports failure
   const ist = new Date(+new Date(visit.due_at) + 330 * 60_000); assert.equal(ist.getUTCDay(), 6); assert.equal(ist.toISOString().slice(11, 16), '10:30');
   const b = await ready(); await ask('POST', `${b.token}/start`); assert.equal((await ask('POST', `${b.token}/end`, { reason: 'not_understood' })).statusCode, 200);
   assert.ok((await b.get()).followups.some((f: any) => /could not understand/.test(f.title)));
+  // A question is labelled first, answered from the project, and left for the advisor when a person has to finish it.
+  const d = await ready(); await db.q('UPDATE leads SET project_id = (SELECT min(id) FROM projects) WHERE id = $1', [d.lead]); await ask('POST', `${d.token}/start`);
+  await ask('POST', `${d.token}/turn`, { text: 'சரி', can_label: true });
+  const turns = async () => +(await db.q('SELECT count(*)::int n FROM voice_turns t JOIN voice_calls v ON v.id = t.call_id WHERE v.token = $1', [d.token]))[0].n, before = await turns();
+  assert.match((await ask('POST', `${d.token}/turn`, { text: 'மனை எங்கே இருக்கு', can_label: true })).json().label, /which area/); assert.equal(await turns(), before);
+  const [p] = await db.q('SELECT name, locality FROM projects ORDER BY id LIMIT 1');
+  const told = (await ask('POST', `${d.token}/turn`, { text: 'மனை எங்கே இருக்கு', topic: 'location' })).json(); assert.ok(told.text.includes(p.name) && told.text.includes(p.locality)); assert.equal(told.end, false);
+  assert.match((await ask('POST', `${d.token}/turn`, { text: 'என்ன விலை', topic: 'price' })).json().text, /ரூபாய்/);
+  assert.equal((await ask('POST', `${d.token}/turn`, { text: 'x', topic: 'made_up' })).statusCode, 400);
+  await ask('POST', `${d.token}/end`); assert.ok((await d.get()).followups.some((f: any) => f.title === 'Answer the client: மனை எங்கே இருக்கு'));
 });
 test('intake: website key and WhatsApp signature', async () => {
   const { key } = (await call('admin', 'POST', '/sources/website/intake-key')).body;

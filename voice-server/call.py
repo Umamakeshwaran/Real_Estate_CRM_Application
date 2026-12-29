@@ -1,5 +1,6 @@
 """One conversation: greet, listen, ask the CRM what to say, speak, repeat. It knows nothing about phones or models."""
 import asyncio, logging, time
+from answers import once
 from turns import Turns
 
 log = logging.getLogger("call")
@@ -19,9 +20,10 @@ SORRY = {
 class Call:
     """`line` carries the call: send_audio(bytes), stop_audio() and tell(kind, **facts)."""
 
-    def __init__(self, crm, token, line, ears, voice, silence=SILENCE, longest=LONGEST, hears=None):
+    def __init__(self, crm, token, line, ears, voice, silence=SILENCE, longest=LONGEST, hears=None, label=None):
         self.crm, self.token, self.line, self.ears, self.voice = crm, token, line, ears, voice
         self.silence, self.longest, self.lang = silence, longest, "en"
+        self.label = label  # sorts questions from answers, or None
         self.hears = hears  # the languages the speech engine knows, or None for all
         self.turns, self.heard = Turns(), asyncio.Queue()
         self.talking_since, self.can_interrupt, self.replies = None, False, []
@@ -83,7 +85,7 @@ class Call:
                     return None
                 await self.say(self.sorry("there"))
                 continue
-            text = said if isinstance(said, str) else (await self.ears(said, self.lang)).strip()
+            text = said if isinstance(said, str) else once((await self.ears(said, self.lang)).strip())
             if not text:
                 missed += 1
                 if missed > 2:
@@ -93,7 +95,7 @@ class Call:
                 continue
             missed = quiet = 0
             await self.line.tell("client", text=text)
-            answer = await self.crm.turn(self.token, text)
+            answer = await (self.crm.turn(self.token, text, self.label) if self.label else self.crm.turn(self.token, text))
             await self.say(answer["text"], interruptible=not answer["end"], since=ended)
             if answer["end"]:
                 return None
