@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceCheck, buyerTds, checkCall, consentState, seriesOk, type CallingSettings, type Consent } from '../src/compliance.ts';
 import { normalisePhone } from '../src/lib.ts';
-import { greeting, parseBudget, parseType, scriptedReply, type Ctx, type State, globalIntent } from '../src/dialogue.ts';
+import { greeting, parseBudget, parseType, scriptedReply, type Ctx, type State, globalIntent, outcomeOf, spokenTime } from '../src/dialogue.ts';
+import { parseWhen } from '../src/when.ts';
 
 const noon = new Date('2026-12-28T06:30:00Z'); // 12:00 IST
 const sim: CallingSettings = { mode: 'simulated', window_start: 10, window_end: 19, max_attempts_7d: 3, a2p_declared: false, dlt_entity_id: '', cli_promotional: '', cli_service: '' };
@@ -64,6 +65,23 @@ test('budgets spoken as words', () => {
     'I need two bedrooms': undefined, 'call me at ten thirty': undefined, 'எனக்கு கால் பண்ணுங்க': undefined,
   };
   for (const [s, n] of Object.entries(lakh)) assert.equal(parseBudget(s), n && n * 1e5, s);
+});
+test('visit times in three languages', () => {
+  const now = new Date('2026-12-28T06:00:00Z'); // Monday 11:30 in India
+  const cases: Record<string, string | undefined> = {
+    'Saturday morning at ten thirty': '2027-01-02 10:30', 'Sunday evening after five': '2027-01-03 17:00', 'tomorrow at 4 pm': '2026-12-29 16:00', 'Friday at 4 in the afternoon': '2027-01-01 16:00', 'Saturday 11 am': '2027-01-02 11:00', 'day after tomorrow at 3': '2026-12-30 15:00', 'half past ten on Friday': '2027-01-01 10:30', 'Monday at 10': '2027-01-04 10:00',
+    'சனிக்கிழமை காலைல பத்தரை மணிக்கு வர்றேன்': '2027-01-02 10:30', 'ஞாயித்துக்கிழமை சாயங்காலம் அஞ்சு மணிக்கு': '2027-01-03 17:00', 'நாளைக்கு காலை 11 மணிக்கு': '2026-12-29 11:00', 'வெள்ளிக்கிழமை நாலு மணிக்கு': '2027-01-01 16:00',
+    'हम शनिवार सुबह साढ़े दस बजे आएँगे': '2027-01-02 10:30', 'रविवार शाम को पाँच बजे': '2027-01-03 17:00', 'कल दोपहर तीन बजे': '2026-12-29 15:00',
+    'Saturday': undefined, 'at 5': undefined, 'Saturday or Sunday at 10': undefined, 'Saturday between 10 and 11': undefined, 'today at 10 am': undefined, 'Friday at 11 pm': undefined, '5th January at 10 am': undefined, 'next week Friday at 10': undefined, 'சனிக்கிழமை காலை': undefined,
+  };
+  for (const [s, want] of Object.entries(cases)) { const at = parseWhen(s, now); assert.equal(at && new Date(+at + 330 * 60_000).toISOString().slice(0, 16).replace('T', ' '), want, s); }
+});
+test('a visit is booked only after the client agrees to the time read back', () => {
+  const upTo = (l: string, last: string[]) => run(ctx(l), [...{ en: ['yes', 'a plot', '60 lakhs'], ta: ['சரி', 'மனை', '60 லட்சம்'], hi: ['हाँ', 'प्लॉट', '60 लाख'] }[l]!, ...last]).s;
+  for (const [l, when, yes] of [['en', 'Saturday at 11 am', 'Yes please'], ['ta', 'சனிக்கிழமை காலை பத்தரை மணிக்கு', 'சரிங்க'], ['hi', 'शनिवार सुबह साढ़े दस बजे', 'जी हाँ']]) assert.equal(outcomeOf(upTo(l, [when, yes]), 'requirements'), 'visit_booked', l);
+  for (const answer of ['no', 'hmm what', 'I cannot']) assert.equal(outcomeOf(upTo('en', ['Saturday at 11 am', answer]), 'requirements'), 'visit_requested', answer);
+  const moved = upTo('en', ['Saturday at 11 am', 'no, Sunday at 4 pm', 'yes']); assert.equal(moved.visit_agreed, true); assert.match(spokenTime(moved.visit_at!, 'en'), /Sunday.*4:00 pm/);
+  assert.match(spokenTime('2027-01-02T05:00:00Z', 'ta'), /சனி.* காலை 10:30 மணி$/); assert.match(spokenTime('2027-01-02T09:30:00Z', 'hi'), /शनिवार.* दोपहर 3:00 बजे$/);
 });
 test('types', () => { assert.equal(parseType('2 BHK flat in Adyar'), 'apartments'); assert.equal(parseType('மனை வேண்டும்'), 'plots'); assert.equal(parseType('एक विला'), 'villas'); });
 

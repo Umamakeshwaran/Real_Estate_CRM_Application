@@ -22,7 +22,7 @@ flowchart TB
   API --> Files
   API -->|optional| Claude[Claude API]
   Jobs -->|live mode only| Exotel
-  Exotel <--> Bridge[Speech bridge\nnot built yet]
+  Exotel <--> Bridge[Voice server\nno phone line yet]
   Bridge -->|text turns| API
 ```
 
@@ -95,17 +95,18 @@ flowchart TD
 - Without `ANTHROPIC_API_KEY` a scripted assistant handles English, Hindi and Tamil. Telugu, Kannada, Malayalam, Marathi, Bengali and Gujarati need Claude, and their opening and opt-out lines are still in English. Write those with a native speaker before using them live.
 - With a key, call text is sent to Anthropic. The default model, Claude Opus 5.6, requires 30-day data retention. If a request is declined for safety, the API may answer with another Claude model. Set `ANTHROPIC_MODEL` to choose a different model.
 
-### What is missing for real phone calls
+### The voice server
 
-A **speech bridge**: a small service that receives audio from Exotel, turns speech into text, asks the CRM what to say, and speaks the answer. Sarvam publishes a [guide for Exotel with Pipecat](https://docs.sarvam.ai/api/integration/build-voice-agent-with-exotel). The CRM side is ready. `token` is the value Exotel passes on as `CustomField`; each request needs the header `x-bridge-secret`:
+The [voice server](../voice-server/README.md) listens, asks the CRM what to say, and speaks the answer. A first version holds practice calls. It has no phone line yet. Each request needs the header `x-bridge-secret`, and `token` identifies one call:
 
 | Request | Body | Purpose |
 |---|---|---|
+| `GET /api/voice/bridge/calls` | none | Practice calls that are ready. Real calls are never listed |
 | `POST /api/voice/bridge/:token/start` | none | Opening line and language |
 | `POST /api/voice/bridge/:token/turn` | `{ "text": "what the client said" }` | Next line |
-| `POST /api/voice/bridge/:token/end` | none | Saves the summary |
+| `POST /api/voice/bridge/:token/end` | optional `{ "reason": "not_understood" }` or `"technical"` | Saves the summary. A reason creates an urgent call-back task |
 
-The bridge should add interruption handling, a target of roughly one second per reply, and a transfer to a person where the plan allows it. The CRM does not record audio.
+The target is roughly one second per reply. Transfer to a person needs the phone line. Neither side records audio.
 
 ## 3D visualisation plan
 

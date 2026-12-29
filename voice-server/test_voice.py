@@ -1,0 +1,132 @@
+"""Tests the call loop with made-up sound and stand-in engines. No models, no phone, no CRM."""
+import asyncio, unittest
+import aiohttp, numpy as np
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from call import Call
+from crm import Crm
+from turns import Turns
+import engines, server, worker
+
+
+def sound(seconds, loud=6000):
+    n = int(16000 * seconds)
+    return (np.sin(np.arange(n) * 0.08) * loud + np.random.default_rng(1).normal(0, 40, n)).astype("<i2").tobytes()
+
+
+class Line:
+    def __init__(self):
+        self.told, self.audio, self.stops = [], 0, 0
+    async def send_audio(self, d): self.audio += len(d)
+    async def stop_audio(self): self.stops += 1
+    async def tell(self, kind, **f): self.told.append((kind, f.get("text")))
+    def lines(self, kind): return [t for k, t in self.told if k == kind]
+
+
+class FakeCrm:
+    def __init__(self, blocked=None, broken=False):
+        self.turns, self.ends, self.blocked, self.broken, self.on_turn = [], [], blocked, broken, lambda: None
+    async def start(self, _): return {"blocked": self.blocked} if self.blocked else {"text": "opening", "language": "en"}
+    async def turn(self, _, text):
+        if self.broken: raise aiohttp.ClientError("down")
+        self.turns.append(text); self.on_turn()
+        return {"text": f"reply {len(self.turns)}", "end": text == "stop"}
+    async def end(self, _, reason=None): self.ends.append(reason)
+
+
+async def speech(text, lang, seconds=0.2):
+    for _ in range(int(seconds * 10)):
+        yield b"\0" * 4800
+
+
+async def until(check, limit=5):
+    async with asyncio.timeout(limit):
+        while not check(): await asyncio.sleep(0.01)
+
+
+class Tests(unittest.IsolatedAsyncioTestCase):
+    def test_turns(self):
+        t, seen = Turns(), []
+        audio = sound(1, 0) + sound(0.8) + sound(0.3, 0) + sound(0.5) + sound(1, 0) + sound(0.04) + sound(1, 0)
+        for i in range(0, len(audio), 1000): seen += t.feed(audio[i:i + 1000])
+        self.assertEqual([w for w, _ in seen], ["start", "end"])  # a short pause does not split it, a click is ignored
+        self.assertAlmostEqual(len(seen[1][1]) / 32000, 0.8 + 0.3 + 0.5 + 0.6, delta=0.4)
+
+    async def test_spoken_call(self):
+        crm, line, words = FakeCrm(), Line(), iter(["yes", "stop"])
+        async def hear(audio, lang): return next(words)
+        call = Call(crm, "t", line, hear, speech)
+        job = asyncio.create_task(call.run())
+        await until(lambda: line.lines("assistant") == ["opening"])
+        call.audio(sound(1, 0) + sound(0.6) + sound(1, 0))
+        await until(lambda: "reply 1" in line.lines("assistant"))
+        await asyncio.sleep(0.4)
+        call.audio(sound(0.6) + sound(1, 0))
+        await asyncio.wait_for(job, 5)
+        self.assertEqual((crm.turns, crm.ends, len(call.replies)), (["yes", "stop"], [None], 2))
+
+    async def test_opening_is_heard_in_full_but_replies_can_be_cut(self):
+        crm, line, first = FakeCrm(), Line(), []
+        crm.on_turn = lambda: first.append((line.stops, line.audio))
+        call = Call(crm, "t", line, None, lambda t, l: speech(t, l, 0.6))
+        job = asyncio.create_task(call.run())
+        await until(lambda: line.told); call.typed("yes")
+        await until(lambda: crm.turns); self.assertEqual(first[0], (0, 4800 * 6))
+        await until(lambda: "reply 1" in line.lines("assistant")); await asyncio.sleep(0.05); call.typed("stop")
+        await asyncio.wait_for(job, 5)
+        self.assertEqual((line.stops, crm.turns), (1, ["yes", "stop"]))
+
+    async def test_not_understood_goes_to_a_person(self):
+        crm, line = FakeCrm(), Line()
+        async def hear(audio, lang): return " "
+        call = Call(crm, "t", line, hear, None)
+        job = asyncio.create_task(call.run())
+        for _ in range(3): call.audio(sound(0.6) + sound(1, 0))
+        await asyncio.wait_for(job, 5)
+        self.assertEqual((crm.ends, crm.turns), (["not_understood"], []))
+        self.assertIn("A person", line.lines("assistant")[-1])
+
+    async def test_silence_time_limit_and_failures(self):
+        crm = FakeCrm(); await asyncio.wait_for(Call(crm, "t", Line(), None, None, silence=0.1).run(), 5); self.assertEqual(crm.ends, [None])
+        crm = FakeCrm(); await asyncio.wait_for(Call(crm, "t", Line(), None, None, longest=0.2).run(), 5); self.assertEqual(crm.ends, [None])
+        crm = FakeCrm(broken=True); call = Call(crm, "t", Line(), None, None); call.typed("yes")
+        with self.assertLogs("call", "ERROR"): await asyncio.wait_for(call.run(), 5)
+        self.assertEqual(crm.ends, ["technical"])
+        crm, line = FakeCrm(blocked="No consent"), Line(); await call_and_wait(crm, line); self.assertEqual((line.lines("blocked"), line.audio), (["No consent"], 0))
+
+    async def test_services_and_test_phone(self):
+        crm, said = web.Application(), []
+        token = "secret-token"
+        async def calls(r):
+            if r.headers.get("x-bridge-secret") != "s": raise web.HTTPUnauthorized()
+            return web.json_response([{"token": token, "client_name": "Test", "language": "en", "purpose": "requirements"}])
+        async def start(r): return web.json_response({"text": "opening", "language": "en"})
+        async def turn(r): said.append((await r.json())["text"]); return web.json_response({"text": "bye", "end": True})
+        async def end(r): said.append("END"); return web.json_response({"ok": True})
+        crm.add_routes([web.get("/api/voice/bridge/calls", calls), web.post("/api/voice/bridge/{t}/start", start), web.post("/api/voice/bridge/{t}/turn", turn), web.post("/api/voice/bridge/{t}/end", end)])
+        ears = worker.hear_app(lambda audio, lang: f"{lang} {len(audio) > 16000}")
+        mouth = worker.speak_app(lambda text, lang: iter([b"\1\0" * 2400]))
+        async with TestServer(crm) as c, TestServer(ears) as h, TestServer(mouth) as s:
+            app = server.build(str(c.make_url("")), "s", str(h.make_url("")).rstrip("/"), str(s.make_url("")).rstrip("/"))
+            async with TestServer(app) as phone, aiohttp.ClientSession() as web_client:
+                async with web_client.get(phone.make_url("/calls")) as r: text = await r.text()
+                self.assertNotIn(token, text); key = __import__("json").loads(text)["calls"][0]["id"]
+                async with web_client.get(phone.make_url("/calls"), headers={"Origin": "http://evil.test"}) as r: self.assertEqual(r.status, 403)
+                async with web_client.get(phone.make_url("/calls"), headers={"Host": "evil.test"}) as r: self.assertEqual(r.status, 403)
+                audio = 0
+                async with web_client.ws_connect(phone.make_url(f"/phone?call={key}")) as ws:
+                    await ws.send_bytes(sound(0.6)); await ws.send_bytes(sound(0.8, 0))
+                    async for m in ws:
+                        if m.type == aiohttp.WSMsgType.BINARY: audio += len(m.data)
+                self.assertEqual((said, audio), (["en True", "END"], 9600))
+                said.clear()
+                async with web_client.ws_connect(phone.make_url(f"/phone?call={key}")) as ws: await ws.receive()
+                await until(lambda: said == ["END"])  # hanging up still saves the call
+
+
+async def call_and_wait(crm, line):
+    await asyncio.wait_for(Call(crm, "t", line, None, speech).run(), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

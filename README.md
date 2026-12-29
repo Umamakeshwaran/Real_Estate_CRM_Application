@@ -36,6 +36,9 @@ To start again with fresh demo data, stop the app, delete `data` and `storage`, 
 | [Product](docs/PRODUCT.md) | Modules, screens, navigation, design |
 | [Architecture](docs/ARCHITECTURE.md) | System, database, AI voice workflow, 3D plan |
 | [Compliance](docs/COMPLIANCE.md) | Indian calling, RERA, privacy and tax rules, with sources |
+| [AI calling plan](docs/AI_CALLING_PLAN.md) | Uyron's own voice agent: design, costs, phases |
+| [AI calls: phone and consent](docs/AI_CALLS_PHONE_AND_CONSENT.md) | Operator checklist, consent drafts, questions for a lawyer |
+| [Voice server](voice-server/README.md) | The voice agent itself, with a free demo |
 | [Roadmap](docs/ROADMAP.md) | What is left, effort, expertise, **what we need from you** |
 | [Cloudflare](docs/CLOUDFLARE.md) | The live CRM: costs, updates, backups, restore |
 | [Deployment](docs/DEPLOYMENT.md) | Running on your own server with PostgreSQL instead |

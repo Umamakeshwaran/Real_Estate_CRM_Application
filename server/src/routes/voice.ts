@@ -17,12 +17,23 @@ export const voiceRoutes = {
       if (!c) throw notFound('Call');
       return c;
     };
+    // Practice calls waiting for a client. The voice server shows them on its test phone.
+    app.get('/voice/bridge/calls', async (req) => {
+      const want = process.env.VOICE_BRIDGE_SECRET;
+      if (!want || !safeEqual(String(req.headers['x-bridge-secret'] ?? ''), want)) throw new HttpError(401, 'Bad bridge secret');
+      return db.q(`SELECT v.token, v.language, v.purpose, v.scheduled_at, c.name client_name FROM voice_calls v JOIN leads l ON l.id = v.lead_id JOIN clients c ON c.id = l.client_id
+        WHERE v.mode = 'simulated' AND v.status = 'ready' ORDER BY v.scheduled_at LIMIT 50`);
+    });
     app.post('/voice/bridge/:token/start', async (req) => { const c = await byToken(req); return { ...(await startCall(db, c.id)), language: c.language }; });
     app.post('/voice/bridge/:token/turn', async (req) => {
       const c = await byToken(req), { text } = z.object({ text: z.string().trim().min(1).max(2000) }).parse(req.body);
       return takeTurn(db, c.id, text, (e) => req.log.error(e));
     });
-    app.post('/voice/bridge/:token/end', async (req) => { await finishCall(db, (await byToken(req)).id); return { ok: true }; });
+    app.post('/voice/bridge/:token/end', async (req) => {
+      const { reason } = z.object({ reason: z.enum(['not_understood', 'technical']).optional() }).parse(req.body ?? {});
+      await finishCall(db, (await byToken(req)).id, reason);
+      return { ok: true };
+    });
     // The unguessable per-call token in the URL authenticates this callback.
     app.post('/voice/status/:token', async (req) => {
       const [c] = await db.q('SELECT id, status FROM voice_calls WHERE token = $1', [(req.params as any).token]);

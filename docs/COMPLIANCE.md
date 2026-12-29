@@ -11,7 +11,7 @@ Main source: TRAI's Telecom Commercial Communications Customer Preference (Third
 | Automated and artificial-voice calls must be declared to your operator, with the numbers used | Live calls refused until this is ticked and the DLT entity ID is saved | Make the declaration |
 | An enquiry supports contact for 7 days, and must be written or digital | Enquiry consent expires after 7 days | Keep the enquiry form or message |
 | Consent must be verifiable and on the operators' digital platform | Live promotional calls need a DLT reference on the consent. Evidence, time and notice version are stored | Register consents |
-| Promotional calls use 140 numbers; service calls use 1600/1601 | Number is checked against the purpose of the call | Obtain the numbers |
+| Promotional calls use 140 numbers; service calls use 1600/1601 | Number is checked against the purpose of the call | Obtain the numbers. **Real estate is reported to have no 1601 allotment yet**, so ask your operator |
 | Explicit consent for transactional calls lasts 7 days and is renewable | **Not enforced.** Explicit consent has no automatic expiry here | Ask counsel how this applies to visit confirmations |
 | Real estate is a Do Not Disturb category | **DND register is not checked by the CRM** | Use your operator's DLT scrubbing |
 | After an opt-out, consent may not be requested for 90 days | Enforced. The client can still opt in on their own | None |
@@ -21,6 +21,8 @@ The 90-day rule comes from the February 2025 amendment ([regulation](https://tra
 **Calling hours.** The CRM never calls outside 9:00 to 21:00 IST and defaults to 10:00 to 19:00. The outer limit comes from an [Exotel FAQ](https://developer.exotel.com/docs/faqs/calling-hours), not from TRAI's text.
 
 The two TRAI pages on sender advice and consent management returned no readable text, so nothing here relies on them.
+
+**Phone checklist, consent drafts in three languages and questions for your lawyer:** [AI_CALLS_PHONE_AND_CONSENT.md](AI_CALLS_PHONE_AND_CONSENT.md).
 
 **Unticked box to put on your enquiry form** (have counsel approve it):
 

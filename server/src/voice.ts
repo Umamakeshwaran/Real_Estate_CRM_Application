@@ -84,14 +84,14 @@ export async function optOut(q: Q, clientId: number, channel: string, userId: nu
 }
 
 /** Writes the result of a call into the CRM. Safe to call twice. */
-export async function finishCall(db: Db, id: number) {
+export async function finishCall(db: Db, id: number, gaveUp?: State['gave_up']) {
   return db.tx(async (q) => {
     const [call] = await q('SELECT * FROM voice_calls WHERE id = $1 FOR UPDATE', [id]);
     if (!call || call.status !== 'in_progress') return;
-    const s: State = call.state, purpose: Purpose = call.purpose;
+    const s: State = { ...call.state, ...(gaveUp && { gave_up: gaveUp }) }, purpose: Purpose = call.purpose;
     const [{ n }] = await q(`SELECT count(*)::int n FROM voice_turns WHERE call_id = $1 AND speaker = 'client'`, [id]);
-    const silent = n === 0;
-    const partial = !silent && s.step < 2 && !s.opted_out && !s.wants_human && !s.not_interested && !s.callback && !s.visit_confirmed && !s.feedback;
+    const silent = n === 0 && !gaveUp;
+    const partial = !silent && !gaveUp && s.step < 2 && !s.opted_out && !s.wants_human && !s.not_interested && !s.callback && !s.visit_confirmed && !s.feedback;
     const outcome = silent ? 'no_reply' : partial ? 'ended_early' : outcomeOf(s, purpose);
     const summary = silent ? 'The client did not speak.' : partial ? 'The call ended before the client shared anything.' : summarise(s, purpose);
     await q(`UPDATE voice_calls SET status = 'completed', ended_at = now(), outcome = $2, summary = $3 WHERE id = $1`, [id, outcome, summary]);
@@ -101,19 +101,23 @@ export async function finishCall(db: Db, id: number) {
       [lead.id, s.interest ?? null, s.property_type ?? null, s.location ?? null, s.budget_max ?? null, s.timeline ?? null]);
     await log(q, lead.id, null, 'ai_call', `${call.mode === 'simulated' ? 'Simulated AI call' : 'AI call'}: ${summary}`, { call_id: id, outcome });
 
-    const task = (kind: string, title: string, inHours: number) =>
-      q('INSERT INTO followups (lead_id,kind,title,due_at,assigned_to) VALUES ($1,$2,$3,$4,$5)', [lead.id, kind, title, new Date(Date.now() + inHours * 3_600_000), lead.assigned_to]);
+    const at = (iso: string | undefined, inHours: number) => (iso ? new Date(iso) : new Date(Date.now() + inHours * 3_600_000));
+    const task = (kind: string, title: string, inHours: number, iso?: string) =>
+      q('INSERT INTO followups (lead_id,kind,title,due_at,assigned_to) VALUES ($1,$2,$3,$4,$5)', [lead.id, kind, title, at(iso, inHours), lead.assigned_to]);
     if (outcome === 'opted_out') await optOut(q, lead.client_id, 'ai_call', null);
     if (outcome === 'human_requested') await task('call', 'Client asked to speak to a person', 0.5);
-    if (outcome === 'callback') await task('call', 'Client was busy, call back', 24);
+    if (outcome === 'callback') await task('call', 'Client was busy, call back', 24, s.callback_at);
+    if (outcome === 'visit_booked') await task('site_visit', 'Site visit booked on the AI call', 0, s.visit_at);
+    if (outcome === 'not_understood') await task('call', 'The AI assistant could not understand the client. Call them', 0.5);
+    if (outcome === 'technical') await task('call', 'The AI call broke off. Call the client', 0.5);
     if (outcome === 'visit_requested') await task('call', `Confirm site visit, client prefers: ${s.visit_preference}`, 2);
     if (outcome === 'reschedule_requested') await task('call', `Reschedule site visit${s.visit_preference ? `, client prefers: ${s.visit_preference}` : ''}`, 2);
     if (purpose === 'visit_confirm' && call.followup_id && outcome === 'visit_confirmed') await q('UPDATE followups SET client_confirmed = true WHERE id = $1', [call.followup_id]);
     // Only early open stages move by themselves. Everything later is a person's decision.
-    const next = outcome === 'visit_requested' || outcome === 'requirements_collected' ? 'interested' : null;
-    if (next && ['new', 'contacted', 'no_response'].includes(lead.stage_key)) {
+    const next = outcome === 'visit_booked' ? 'site_visit' : outcome === 'visit_requested' || outcome === 'requirements_collected' ? 'interested' : null;
+    if (next && ['new', 'contacted', 'no_response', ...(next === 'site_visit' ? ['interested', 'followup'] : [])].includes(lead.stage_key)) {
       await q('UPDATE leads SET stage_key = $2, stage_changed_at = now() WHERE id = $1', [lead.id, next]);
-      await log(q, lead.id, null, 'stage', 'Stage moved to Interested after the AI call', { from: lead.stage_key, to: next });
+      await log(q, lead.id, null, 'stage', `Stage moved to ${next === 'site_visit' ? 'Site Visit' : 'Interested'} after the AI call`, { from: lead.stage_key, to: next });
     }
     if (outcome === 'not_interested' && lead.stage_kind === 'open') await task('call', 'Client said they are not interested. Confirm and close the lead', 24);
   });

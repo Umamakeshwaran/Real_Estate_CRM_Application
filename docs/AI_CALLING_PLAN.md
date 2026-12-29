@@ -1,6 +1,17 @@
 # Uyron AI Calling Agent: development plan
 
-Prepared 28 December 2026. Prices and licences were checked that day. Nothing here has been built or bought.
+Prepared 28 December 2026. Prices and licences were checked that day. Nothing has been bought or rented.
+
+**Where each workstream stands**
+
+| Workstream | State | Blocked by |
+|---|---|---|
+| 1. Voice models | Test program and recording script ready in [voice-test](../voice-test/README.md). **No model has been measured** | **No recordings supplied yet**, then a rented machine (about ₹4,814) |
+| 2. Voice server | **First version works** on this computer with typed words: [voice-server](../voice-server/README.md). It books a visit, saves a summary, and updates the lead's status and next follow-up | Real speech needs the rented machine |
+| 3. Phone line | [Checklist, operator questions and document list](AI_CALLS_PHONE_AND_CONSENT.md) ready | You contact an operator |
+| 4. Consent and legal | [Drafts in three languages and questions for a lawyer](AI_CALLS_PHONE_AND_CONSENT.md) ready | Your lawyer |
+
+**What the recordings must tell us.** These are the difficulties to expect, not results: Tamil-English mixing in one sentence ("60 lakhs budget, Saturday varen"), area names such as Velachery and Kelambakkam, numbers said as words, traffic and television in the background, and the narrow sound of a phone call. IndicConformer does not support English, so mixed sentences are its main question mark. The test program plays each recording both clean and in phone quality and scores them separately.
 
 **Status of the numbers:** *listed* means taken from a price page or another published source. *Estimate* means my own figure, to be replaced by a measurement in the prototype.
 
@@ -27,7 +38,7 @@ Yes, Uyron can own this. The speech, voice, language model, call logic, recordin
 | Introduces itself as an AI assistant | **Ready** in English, Hindi and Tamil | Native speaker review |
 | Requirements, budget, location, interest | **Ready** in a fixed script | Understand free speech using the language model |
 | Information about available properties | **Missing.** The script knows only the project name and appointment | Safe lookup of units, prices and RERA number |
-| Schedule site visits | **Partly.** Notes the client's preferred time and creates a task to confirm it | Turn the spoken time into a real appointment |
+| Schedule site visits | **Built, not deployed.** Reads the day and time back, and books only after a clear yes. If the time is unclear, a person gets a task | Dates such as "5 January" and "next week" still go to a person |
 | Transfer to a person | **Partly.** Creates an urgent call-back task | Live transfer on the phone line |
 | Summary and CRM update | **Ready** | None |
 | Opt-outs | **Ready.** Matched by fixed rules that the model cannot override | None |
@@ -37,7 +48,7 @@ Yes, Uyron can own this. The speech, voice, language model, call logic, recordin
 | Do Not Disturb check | **Missing** | Use the operator's DLT check |
 | Dialling | Written for Exotel only | Replace with your own voice server |
 
-The connection point already exists: three requests (`start`, `turn`, `end`) protected by a secret, described in [ARCHITECTURE.md](ARCHITECTURE.md).
+The connection point already exists: requests to list, `start`, `turn` and `end` a call, protected by a secret, described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Your computer cannot run this.** Its Quadro M2000M graphics card has 4 GB of memory. The voice model alone needs about 8 GB.
 
@@ -68,6 +79,8 @@ flowchart LR
   Rules --> DB
   Dial --> Rec
 ```
+
+The first version of the voice server has its own small turn-taking loop instead of Pipecat. Whether to move to Pipecat is decided when the phone line is added.
 
 **Three design decisions**
 
@@ -104,7 +117,7 @@ You need all of these before calling real clients:
 |---|---|---|
 | SIP line from a licensed provider | Listed: Plivo [₹0.38 a minute and ₹200 a month per number](https://www.plivo.com/sip-trunking/pricing/in/), 30-second billing. A comparison site lists [Jio at ₹499 per channel a month, minimum 30 channels](https://wivox.app/blog/sip-trunk-providers-in-india) | Plivo and similar firms also sell AI services. You would use only the phone line |
 | 140-series number for sales calls | Not published. Ask for a quote | Needs business documents and operator approval |
-| DLT registration | [Reported as ₹5,000 to ₹10,000](https://bananaflow.ai/blog/dlt-registration-for-voice-calls/) | The operator sets the fee, and may ask for a deposit |
+| DLT registration | [Reported as ₹5,000 to ₹10,000 or ₹5,900 on Jio](https://bananaflow.ai/blog/dlt-registration-for-voice-calls/) | The operator sets the fee, and may ask for a deposit |
 | Declare automated calling | Not published | [TRAI's rule](https://www.trai.gov.in/sites/default/files/2026-09/PR_No119of2026.pdf): undeclared automated calls are treated as spam |
 | Recorded consent for each client | Free | The CRM stores it |
 | Lawyer's review | Ask for a quote | Calling, recording and data protection |
@@ -141,6 +154,17 @@ You need all of these before calling real clients:
 ### Prototype
 
 About 40 hours of an L40S: **₹4,814 including GST.** It has enough memory to compare both language models. No phone line cost.
+
+### Development, start to launch
+
+| Item | Cost |
+|---|---|
+| Software and models | Free. All open source |
+| Prototype machine | ₹4,814 |
+| Pilot machine, one month of option A | About ₹13,530 plus calls |
+| DLT registration | Reported ₹5,000 to ₹10,000 |
+| 140-series number, lawyer, native speaker review | Ask for quotes |
+| Building it | My work in this app, under your existing plan. Hiring a voice engineer instead would be a separate cost |
 
 ## 7. Minimum hardware
 
@@ -181,7 +205,9 @@ The agent never offers discounts, or promises returns, loan approval or possessi
 | Next follow-up, site visit | Follow-ups, assigned to the lead's sales agent |
 | Recording | Voice server, linked from the call, deleted after the period you choose |
 
-**Changes to the CRM:** a "fetch due calls" request for the voice server, a safe property lookup, real site-visit booking, transfer status, recording link with its own consent, call duration on screen, and a pause button for all calls.
+**Built, not deployed:** a "fetch waiting calls" request (practice calls only), site-visit booking, call-back at the time the client asked for, and an urgent task when the assistant fails or cannot understand.
+
+**Still to build:** fetching real due calls, a safe property lookup, transfer status, recording link with its own consent, call duration on screen, and a pause button for all calls.
 
 ## 10. Phases and timeline
 
@@ -191,7 +217,7 @@ The working time is a rough estimate of my own time. The dates depend mostly on 
 |---|---|---|---|
 | 0. Decisions | Section 12 answered | None | You |
 | 1. Listening test | Accuracy and speed of each model in your languages | 1 to 2 hours | 30 to 50 sample recordings, a rented machine |
-| 2. Working prototype | The AI rings an app on your phone and updates a test lead | 2 to 3 hours | Phase 1 passing |
+| 2. Working prototype | **Typed version done.** Next: real speech, then the AI rings an app on your phone | 1 to 2 hours left | Phase 1 passing |
 | 3. CRM features | Property answers, visit booking, transfer, recordings | 2 to 3 hours | Your sales rules |
 | 4. Phone line | Calls to your own staff's mobiles | About 1 hour | Operator documents, 140 number, DLT. Ask the operator how long |
 | 5. Pilot | 50 consented clients, every call reviewed | About 1 hour, plus fixes | Lawyer's review. Allow 2 weeks |

@@ -119,7 +119,7 @@ test('AI call: consent, conversation, CRM update, opt-out, re-consent rule', asy
   assert.equal((await call('joseph', 'GET', `/voice-calls/${c.body.id}`)).status, 404);
   assert.match((await call('divya', 'POST', `/voice-calls/${c.body.id}/start`)).body.text, /automated/);
   assert.equal((await call('divya', 'POST', `/voice-calls/${c.body.id}/start`)).status, 409);
-  for (const text of ['yes', 'plot in Kelambakkam', '60 lakhs', 'Saturday 11 am']) assert.equal((await call('divya', 'POST', `/voice-calls/${c.body.id}/turn`, { text })).status, 200);
+  for (const text of ['yes', 'plot in Kelambakkam', '60 lakhs', 'Saturday, any time']) assert.equal((await call('divya', 'POST', `/voice-calls/${c.body.id}/turn`, { text })).status, 200);
   const done = (await call('divya', 'GET', `/voice-calls/${c.body.id}`)).body; assert.equal(done.outcome, 'visit_requested'); assert.equal(done.token, undefined); assert.match(done.summary, /₹60 lakh/);
   const lead = (await call('divya', 'GET', `/leads/${l.id}`)).body;
   assert.equal(lead.budget_max, 6e6); assert.equal(lead.interest, 'hot'); assert.equal(lead.stage_key, 'interested'); assert.ok(lead.followups.some((f: any) => /Saturday/.test(f.title)));
@@ -145,6 +145,27 @@ test('live mode cannot be switched on half configured; bridge needs its secret',
   assert.equal((await app.inject({ method: 'POST', url })).statusCode, 401);
   assert.equal((await app.inject({ method: 'POST', url, headers: { 'x-bridge-secret': 'bridge' } })).statusCode, 200);
   const t = await app.inject({ method: 'POST', url: url.replace('start', 'turn'), headers: { 'x-bridge-secret': 'bridge' }, payload: { text: 'stop' } }); assert.equal(t.json().end, true);
+});
+test('voice server: books the visit, sets the next follow-up and reports failures', async () => {
+  const ask = (method: 'GET' | 'POST', path: string, payload?: any, secret = 'bridge') => app.inject({ method, url: `/api/voice/bridge/${path}`, headers: { 'x-bridge-secret': secret }, payload });
+  const ready = async () => {
+    const l = await newLead('divya', { language: 'ta' }); await call('divya', 'POST', `/clients/${l.client_id}/consents`, { basis: 'explicit', origin: 'client_initiated', evidence: 'Website form' });
+    const c = await call('divya', 'POST', `/leads/${l.id}/voice-calls`, { purpose: 'requirements', language: 'ta', at: middayTomorrow() });
+    await db.q(`UPDATE voice_calls SET status = 'ready' WHERE id = $1`, [c.body.id]);
+    const [{ token }] = await db.q('SELECT token FROM voice_calls WHERE id = $1', [c.body.id]);
+    return { lead: l.id, token, get: async () => (await call('divya', 'GET', `/leads/${l.id}`)).body };
+  };
+  const a = await ready();
+  assert.equal((await ask('GET', 'calls', undefined, 'wrong')).statusCode, 401);
+  assert.ok((await ask('GET', 'calls')).json().some((c: any) => c.token === a.token && c.language === 'ta'));
+  await ask('POST', `${a.token}/start`);
+  for (const text of ['சரி', 'தாம்பரம் பக்கத்துல மனை', 'எழுபது லட்சம்', 'சனிக்கிழமை காலைல பத்தரை மணிக்கு']) assert.equal((await ask('POST', `${a.token}/turn`, { text })).json().end, false, text);
+  assert.equal((await ask('POST', `${a.token}/turn`, { text: 'சரி' })).json().end, true);
+  const lead = await a.get(), visit = lead.followups.find((f: any) => f.kind === 'site_visit');
+  assert.equal(lead.stage_key, 'site_visit'); assert.equal(lead.budget_max, 7e6);
+  const ist = new Date(+new Date(visit.due_at) + 330 * 60_000); assert.equal(ist.getUTCDay(), 6); assert.equal(ist.toISOString().slice(11, 16), '10:30');
+  const b = await ready(); await ask('POST', `${b.token}/start`); assert.equal((await ask('POST', `${b.token}/end`, { reason: 'not_understood' })).statusCode, 200);
+  assert.ok((await b.get()).followups.some((f: any) => /could not understand/.test(f.title)));
 });
 test('intake: website key and WhatsApp signature', async () => {
   const { key } = (await call('admin', 'POST', '/sources/website/intake-key')).body;

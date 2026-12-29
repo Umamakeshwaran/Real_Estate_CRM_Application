@@ -48,7 +48,7 @@ Practice calls on the screen work now, free, in English, Hindi and Tamil. Real p
 | 140 or 1600-series number and DLT registration | Required for business calls | Ask Exotel and the operator for a quote |
 | Sarvam speech to text | Understands the client | ₹0.49 a minute |
 | Sarvam text to speech | Speaks to the client | ₹2 to ₹3 per 1,000 characters, roughly ₹1 to ₹1.50 a minute |
-| Speech bridge | Connects the phone line, Sarvam and this CRM | **Not built yet** |
+| Voice server | Connects the phone line, speech models and this CRM | [First version](../voice-server/README.md) built, no phone line yet |
 | Claude key (optional) | Free conversation instead of the fixed script | Claude Opus 5.6: $4 per million tokens in, $20 out. Roughly ₹3 to ₹4 a minute |
 
 A rough total is ₹2.50 to ₹3.50 for each minute with the fixed script, or ₹6 to ₹7 with Claude, plus the plan and number. The per-minute totals are estimates from list prices, not quotes. Sources: [Exotel](https://exotel.com/pricing/business-phone-system/), [Sarvam](https://www.sarvam.ai/api-pricing), [older Exotel call rates](https://www.cloudtalk.io/blog/exotel-pricing/).

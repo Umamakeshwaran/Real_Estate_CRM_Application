@@ -14,6 +14,7 @@
     "dev": "concurrently -k -n api,web \"npm run dev -w server\" \"npm run dev -w web\"",
     "seed": "npm run seed -w server",
     "test": "npm test -w server",
+    "voice:demo": "node --import tsx voice-server/demo.ts",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "build": "npm run build -w web",
     "start": "npm start -w server",

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Uyron test phone</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #1f6f54; }
+  body { font: 16px/1.5 system-ui, "Nirmala UI", sans-serif; max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; } p { margin: .25rem 0 1rem; }
+  button, input { font: inherit; min-height: 44px; padding: .4rem 1rem; border-radius: 8px; border: 1px solid var(--line); }
+  button.main { background: var(--accent); color: #fff; border: 0; } button.end { background: #a33; color: #fff; border: 0; }
+  ul { list-style: none; padding: 0; } li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  small { display: block; opacity: .75; } #log { min-height: 8rem; margin: 1rem 0; }
+  .said { padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 10px; margin: .5rem 15% .5rem 0; } .said.client { margin: .5rem 0 .5rem 15%; border-color: var(--accent); }
+  form { display: flex; gap: .5rem; } form input { flex: 1; min-width: 0; } [hidden] { display: none !important; }
+</style>
+<h1>Uyron test phone</h1>
+<p id="about">Practice calls waiting in the CRM. No real phone rings.</p>
+<div id="pick"><ul id="calls"></ul><button id="again">Refresh</button></div>
+<div id="call" hidden>
+  <div id="log" role="log"></div>
+  <form id="type"><input id="words" aria-label="Type the client's reply" placeholder="Type the client's reply" autocomplete="off"><button class="main">Say</button></form>
+  <p id="state" role="status"></p>
+  <button id="hang" class="end">Hang up</button> <button id="back" hidden>Back to the list</button>
+</div>
+<script>
+const $ = (id) => document.getElementById(id), PURPOSE = { requirements: 'Requirements', visit_confirm: 'Confirm site visit', feedback: 'Visit feedback' }, LANG = { en: 'English', ta: 'Tamil', hi: 'Hindi' };
+let info, ws, out, mic, until = 0, playing = [];
+async function list() {
+  const r = await fetch('/calls'); info = await r.json(); $('calls').replaceChildren();
+  if (info.error) { $('about').textContent = info.error; return; }
+  $('about').textContent = 'Practice calls waiting in the CRM. No real phone rings. ' + (info.listens ? 'Speak into the microphone.' : 'Speech recognition is off, so you type the client\'s words.') + (info.speaks === 'windows' ? ' The assistant speaks English only.' : info.speaks ? '' : ' The assistant\'s voice is off.');
+  for (const c of info.calls) {
+    const li = document.createElement('li'), who = document.createElement('div'), small = document.createElement('small'), b = document.createElement('button');
+    who.textContent = c.name; small.textContent = `${PURPOSE[c.purpose] ?? c.purpose}, ${LANG[c.language] ?? c.language}`; who.append(small);
+    b.textContent = 'Answer'; b.className = 'main'; b.onclick = () => answer(c); li.append(who, b); $('calls').append(li);
+  }
+  if (!info.calls.length) $('calls').textContent = 'Nothing is waiting. Schedule a practice call in the CRM first.';
+}
+function said(who, text) { const d = document.createElement('div'); d.className = 'said ' + who; d.textContent = text; $('log').append(d); d.scrollIntoView({ block: 'end' }); }
+function quiet() { for (const s of playing) s.stop(); playing = []; until = 0; }
+function play(data) {
+  const pcm = new Int16Array(data), b = out.createBuffer(1, pcm.length, 24000), ch = b.getChannelData(0); for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const s = out.createBufferSource(); s.buffer = b; s.connect(out.destination); until = Math.max(until, out.currentTime + 0.05); s.start(until); until += b.duration;
+  playing.push(s); s.onended = () => { playing = playing.filter((x) => x !== s); };
+}
+async function answer(c) {
+  $('pick').hidden = true; $('call').hidden = false; $('log').replaceChildren(); $('log').lang = c.language; $('hang').hidden = false; $('back').hidden = true; $('type').hidden = false; $('state').textContent = 'Connecting';
+  out = new AudioContext({ sampleRate: 24000 });
+  if (info.listens) try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), ctx = new AudioContext({ sampleRate: 16000 });
+    await ctx.audioWorklet.addModule('/mic.js'); const node = new AudioWorkletNode(ctx, 'mic'); ctx.createMediaStreamSource(stream).connect(node);
+    node.port.onmessage = (e) => { if (ws?.readyState === 1) ws.send(e.data); }; mic = () => { stream.getTracks().forEach((t) => t.stop()); ctx.close(); mic = null; };
+  } catch { said('assistant', 'The microphone is not available. You can type instead.'); }
+  ws = new WebSocket(`ws://${location.host}/phone?call=${c.id}`); ws.binaryType = 'arraybuffer';
+  ws.onmessage = ({ data }) => {
+    if (typeof data !== 'string') return play(data);
+    const m = JSON.parse(data);
+    if (m.type === 'assistant' || m.type === 'client') { said(m.type, m.text); $('state').textContent = 'In call'; } else if (m.type === 'blocked') said('assistant', m.text); else if (m.type === 'stop') quiet(); else if (m.type === 'delay') $('state').textContent = `Reply started after ${m.ms} ms`;
+  };
+  ws.onclose = () => { mic?.(); $('type').hidden = $('hang').hidden = true; $('back').hidden = false; $('state').textContent = 'Call ended. The summary is on the lead in the CRM.'; };
+  $('words').focus();
+}
+$('type').onsubmit = (e) => { e.preventDefault(); const t = $('words').value.trim(); if (t && ws?.readyState === 1) ws.send(t); $('words').value = ''; };
+$('hang').onclick = () => { quiet(); ws.close(); }; $('back').onclick = () => { $('call').hidden = true; $('pick').hidden = false; list(); }; $('again').onclick = list; list();
+</script>
