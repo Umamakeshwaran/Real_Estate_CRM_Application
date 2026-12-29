@@ -7,6 +7,8 @@
   VOICE_URL             text to speech service, or "windows" for the voices installed in Windows. Without it, replies are shown as text
   PORT                  default 8100
 
+To ring real phones of a few staff members, see telephone.py. Without those settings no phone can ring.
+
 The test phone is at http://127.0.0.1:8100 and answers this computer only.
 """
 import asyncio, json, logging, os, sys
@@ -15,7 +17,7 @@ import aiohttp
 from aiohttp import web
 from call import Call
 from crm import Crm
-import engines, mind
+import engines, mind, telephone
 
 HERE = Path(__file__).resolve().parent
 LOCAL = {"127.0.0.1", "localhost", "[::1]"}
@@ -48,9 +50,9 @@ async def local_only(request, handler):
     return await handler(request)
 
 
-def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), most=1, mind_url="", mind_model="", **limits):
+def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), most=1, mind_url="", mind_model="", line=None, line_api="https://api.plivo.com", **limits):
     app = web.Application(middlewares=[local_only])
-    busy, uses = set(), {}
+    busy, waits, uses = set(), set(), {}
 
     async def connections(_):
         async with aiohttp.ClientSession() as session:
@@ -59,7 +61,15 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
             uses["voice"] = engines.windows_voice if voice_url == "windows" else engines.voice(session, voice_url) if voice_url else None
             uses["label"] = mind.understand(session, mind_url, mind_model) if mind_url and mind_model else None
             loading = asyncio.create_task(uses["label"].ready()) if uses["label"] else None
+            if line:
+                uses["telephone"] = telephone.Telephone(session, line, conversation, line_api)
+                outside = web.AppRunner(uses["telephone"].app(), access_log=None)
+                await outside.setup()
+                await web.TCPSite(outside, "127.0.0.1", line["port"]).start()
             yield
+            if line:
+                await uses["telephone"].stop()
+                await outside.cleanup()
             if loading:
                 loading.cancel()
 
@@ -76,7 +86,8 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
             log.error("CRM not reachable: %s", type(e).__name__)
             return web.json_response({"error": "The CRM did not answer. Check CRM_URL and VOICE_BRIDGE_SECRET."}, status=502)
         speaks = [] if not voice_url else await windows_speaks() if voice_url == "windows" else ["en", "ta", "hi"]
-        return web.json_response({"speaks": speaks,
+        ringing = {"staff": uses["telephone"].staff(), "closed": uses["telephone"].closed()} if line else None
+        return web.json_response({"speaks": speaks, "phone": ringing,
                                   "calls": [{"id": k, "name": c["client_name"], "language": c["language"], "purpose": c["purpose"], "listens": bool(ears_url) and c["language"] in hears} for k, c in waiting.items()]})
 
     async def windows_speaks():
@@ -122,8 +133,57 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
             busy.discard(ws)
         return ws
 
+    def conversation(to, ring):
+        return Call(uses["crm"], ring.call, to, uses["ears"], uses["voice"], hears=hears, label=uses["label"], **limits)
+
+    async def ring(request):
+        """Rings one person from the staff list. The page sends a place in that list, never a number."""
+        def no(why):
+            return web.json_response({"error": why}, status=409)
+        if not line:
+            return no("The phone line is not set up.")
+        if len(busy) >= most:
+            return no("Another call is in progress.")
+        hold = object()
+        busy.add(hold)
+        started = None
+        try:
+            ask = await request.json()
+            chosen = (await uses["crm"].waiting()).get(ask.get("call"))
+            if not chosen:
+                return no("This call is no longer waiting.")
+            speaks = await windows_speaks() if voice_url == "windows" else ["en", "ta", "hi"] if voice_url else []
+            if not ears_url or chosen["language"] not in hears or chosen["language"] not in speaks:
+                return no("This computer cannot listen and speak in this call's language, so it cannot be a phone call.")
+            started = await uses["telephone"].dial(ask.get("staff"), chosen["token"])
+        except (ValueError, AttributeError) as e:
+            return no(str(e))
+        except (aiohttp.ClientError, TimeoutError):
+            return no("The CRM did not answer.")
+        finally:
+            if not started:
+                busy.discard(hold)
+
+        async def free():
+            try:
+                await uses["telephone"].wait(started)
+            finally:
+                busy.discard(hold)
+        waits.add(job := asyncio.create_task(free()))
+        job.add_done_callback(waits.discard)
+        return web.json_response(started.shown())
+
+    async def ring_now(_):
+        now = uses["telephone"].ring if line else None
+        return web.json_response(now.shown() if now else {"state": "ended", "why": "", "said": []})
+
+    async def ring_stop(request):
+        if line:
+            await uses["telephone"].stop()
+        return await ring_now(request)
+
     app.cleanup_ctx.append(connections)
-    app.add_routes([web.get("/", page), web.get("/mic.js", mic), web.get("/calls", calls), web.get("/phone", phone)])
+    app.add_routes([web.get("/", page), web.get("/mic.js", mic), web.get("/calls", calls), web.get("/phone", phone), web.post("/ring", ring), web.get("/ring", ring_now), web.post("/ring/stop", ring_stop)])
     return app
 
 
@@ -133,4 +193,9 @@ if __name__ == "__main__":
     if not os.environ.get("CRM_URL") or not os.environ.get("VOICE_BRIDGE_SECRET"):
         sys.exit(__doc__)
     e = os.environ
-    web.run_app(build(e["CRM_URL"], e["VOICE_BRIDGE_SECRET"], e.get("EARS_URL", ""), e.get("VOICE_URL", ""), tuple(e.get("EARS_LANGUAGES", "en,ta,hi").split(",")), int(e.get("MAX_CALLS", 1)), e.get("MIND_URL", ""), e.get("MIND_MODEL", "")), host="127.0.0.1", port=int(e.get("PORT", 8100)))
+    try:
+        real = telephone.settings(e)
+    except ValueError as wrong:
+        sys.exit(f"Phone line settings: {wrong}")
+    log.info("Real phones: %s", f"{len(real['staff'])} staff numbers can be rung" if real else "off")
+    web.run_app(build(e["CRM_URL"], e["VOICE_BRIDGE_SECRET"], e.get("EARS_URL", ""), e.get("VOICE_URL", ""), tuple(e.get("EARS_LANGUAGES", "en,ta,hi").split(",")), int(e.get("MAX_CALLS", 1)), e.get("MIND_URL", ""), e.get("MIND_MODEL", ""), real), host="127.0.0.1", port=int(e.get("PORT", 8100)))

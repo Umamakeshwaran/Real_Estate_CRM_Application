@@ -2,8 +2,9 @@
 // Starts a temporary CRM in memory with made-up clients, plus the voice server. Nothing is saved, no phone rings, and your own CRM is not touched.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { parseEnv } from 'node:util';
 delete process.env.ANTHROPIC_API_KEY; // the demo uses the fixed script and sends nothing to any outside service
 const secret = (process.env.VOICE_BRIDGE_SECRET = randomBytes(24).toString('hex'));
 const { openDb, migrate } = await import('../server/src/db.ts'), { seed } = await import('../server/src/seed.ts'), { buildApp } = await import('../server/src/app.ts'), { scheduleCall } = await import('../server/src/voice.ts');
@@ -37,7 +38,10 @@ process.on('exit', () => ears?.kill());
 // Questions such as "where is it?" are recognised by a small language model in Ollama, when it is there. Without it the call follows the fixed script.
 const mindUrl = 'http://127.0.0.1:11434', mindModel = process.env.MIND_MODEL ?? 'gemma4:e2b';
 const mind = await fetch(`${mindUrl}/api/tags`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json()).then((d: any) => d.models.some((m: any) => m.name === mindModel)).catch(() => false);
-const voice = spawn(listens ? python : windows ? 'py' : 'python3', ['server.py'], { cwd: import.meta.dirname, stdio: 'inherit', env: { ...process.env, CRM_URL: `http://127.0.0.1:${port}`, VOICE_BRIDGE_SECRET: secret, ...(mind && { MIND_URL: mindUrl, MIND_MODEL: mindModel }), ...(listens && { EARS_URL: `http://127.0.0.1:${earsPort}`, EARS_LANGUAGES: tamil ? 'en,ta' : 'en' }), VOICE_URL: process.env.VOICE_URL ?? (windows ? 'windows' : '') } });
+// Staff phone test: read only for the voice server, from a file that never goes to GitHub. Without it no phone can ring.
+const file = path.join(import.meta.dirname, '.env'), LINE = ['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN', 'PLIVO_NUMBER', 'STAFF_NUMBERS', 'PHONE_PUBLIC_URL', 'PHONE_PORT'];
+const line = existsSync(file) ? Object.fromEntries(Object.entries(parseEnv(readFileSync(file, 'utf8'))).filter(([k, v]) => LINE.includes(k) && v)) : {};
+const voice = spawn(listens ? python : windows ? 'py' : 'python3', ['server.py'], { cwd: import.meta.dirname, stdio: 'inherit', env: { ...process.env, ...line, CRM_URL: `http://127.0.0.1:${port}`, VOICE_BRIDGE_SECRET: secret, ...(mind && { MIND_URL: mindUrl, MIND_MODEL: mindModel }), ...(listens && { EARS_URL: `http://127.0.0.1:${earsPort}`, EARS_LANGUAGES: tamil ? 'en,ta' : 'en' }), VOICE_URL: process.env.VOICE_URL ?? (windows ? 'windows' : '') } });
 voice.on('error', () => { console.error('Python was not found. Install Python 3.11 or newer, then: py -m pip install aiohttp numpy'); process.exit(1); });
 voice.on('exit', (code) => process.exit(code ?? 0));
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { voice.kill(); process.exit(0); });

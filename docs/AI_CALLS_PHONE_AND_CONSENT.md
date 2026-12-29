@@ -1,56 +1,126 @@
 # AI calls: phone line checklist and consent drafts
 
-Prepared 28 December 2026. **This is not legal advice, and the wording below is a draft. A qualified Indian lawyer must approve it before any real client is called.**
+Prepared 28 December 2026. Phone line plan added 29 December 2026. **This is not legal advice, and the wording below is a draft. A qualified Indian lawyer must approve it before any real client is called.**
 
-"Checked" means read in TRAI's own regulation. "Reported" means a secondary source, to be confirmed.
+"Checked" means read in TRAI's or the government's own publication. "Reported" means a secondary source, to be confirmed.
 
-## Part 1. Phone line
+## Part 1. Phone line plan
 
-### What only a licensed operator can provide
+Checked 29 December 2026. Nothing has been bought, signed up for or connected. Prices are from public pages, before any quote. "With GST" adds 18%.
 
-| Service | Why Uyron cannot do it alone |
-|---|---|
-| The line that carries calls to Indian mobiles | Needs a telecom licence |
-| The number the client sees | Numbers are allotted through operators |
-| DLT registration, consent register and Do Not Disturb check | Run by the operators |
-| Recording your declaration that calls are automated | Made to the operator that starts the call |
+### The short answer
 
-Everything else stays with Uyron: speech models, conversation, CRM, transcripts and any recordings.
+**Start with an ordinary landline number, not a 140 number.** A landline number costs about ₹300 to ₹360 a month at low volume and can carry your staff tests. Two providers' rules also allow service calls from it. A 140 number is needed for sales calls. Two of the three providers whose terms I read sell it only with **at least 30 lines**, although this agent handles one call at a time.
 
-### Which number may we use?
+| Stage | Calls | Number | Monthly, with GST | Before starting |
+|---|---|---|---|---|
+| **1. Staff test** | About 50 calls to your own team | Landline (such as 022 or 080) | **About ₹300**, possibly covered by Plivo's listed ₹1,000 trial credit | Provider ID check, and its yes to automated test calls |
+| **2. Visit confirmations** | About 10 a day to clients who booked a visit | The same landline | **About ₹360** | Written yes from the provider, and your lawyer |
+| **3. Sales calls** | Up to 100 a day to clients who agreed | 140 series | **About ₹22,800** at the one full price published. Plivo's is not published | About ₹11,800 in fees and ₹50,000 to ₹1,00,000 in refundable deposits |
+
+**Do not commit to stage 3 until stage 1 works with real phone audio** and you have a written quote.
+
+### Which number for which call
 
 | Call | Number | Certainty |
 |---|---|---|
-| Sales and requirement calls | **140 series** | Checked. TRAI requires it for promotional calls |
-| Confirming a visit the client asked for | **Unclear for real estate** | TRAI's notes describe 1601 as the series for service calls outside banking and government. [One tracker](https://www.sonexlabs.com/blog/number-series-140-1600-1601) reports that real estate has no series assigned yet |
+| Sales and requirement calls | **140 series** | Checked. [TRAI requires it for every sector](https://trai.gov.in/sites/default/files/2026-07/PR_No91of2026.pdf) |
+| Confirming a visit the client asked for | **Ordinary landline number** | Stated by [Plivo](https://www.plivo.com/docs/voice/concepts/india-calling.md) for businesses that cannot get 1600 or 1601, and by [Tata's FAQ](https://www.tatatelebusiness.com/pdf/dlt/FAQ.pdf). Vobiz allows landlines for calls that are not promotional. **Get it in writing** |
+| 1601 series | **Not available to you** | Checked. [TRAI's list of 27 November 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2342597) does not include real estate |
+| Ordinary mobile numbers, SIM boxes | **Never** | Using the wrong kind of number counts as spam, even with consent |
 
-**Plan on one 140 number for every call**, with explicit consent, until an operator tells you otherwise in writing. The CRM currently demands a 1600 or 1601 number for visit confirmations and feedback, so those two call types stay blocked in live mode until this is settled.
+A visit confirmation must only confirm. If the agent also promotes another property, it becomes a sales call. Today's visit calls would need a check for this first.
 
-### Is DLT registration required for us?
+### Costs
 
-**Yes, plan on it.** Uyron would be a business making automated commercial calls. TRAI's September 2026 regulation (checked) says a business must tell its operator in advance about automated calls and the numbers used, and the operator records this on the DLT platform. An undeclared automated call is treated as spam. Explicit consent must also end up in the consent register.
+**Call charges** use Plivo's listed ₹0.38 a minute and ₹200 a month per number ([SIP](https://www.plivo.com/sip-trunking/pricing/in/), [voice](https://www.plivo.com/voice/pricing/in/)). Billing is in 30-second blocks, so I added 15 seconds a call.
 
-### Operators to ask
+| Example | Answered calls a month | Billed minutes | With GST |
+|---|---|---|---|
+| Staff test, 2.5 minutes each | 50 | 138 | ₹298 |
+| Visit confirmations: 10 a day, 60% answered, 1.5 minutes | 156 | 273 | ₹358 |
+| Sales: 100 a day, 60% answered, 2.5 minutes | 1,560 | 4,290 | ₹2,160, **plus the 140 lines** |
 
-| Option | Reported price | Suits us? |
+**140 lines are the real cost.** Three providers publish rules:
+
+| Provider | Minimum | Price | Other conditions |
+|---|---|---|---|
+| [FreJun](https://knowledge.frejun.com/frejun-india-plans-and-pricing) | 30 lines, one-year commitment | 30 × ₹500, plus ₹3,000, plus a ₹1,349 plan. **₹22,832 a month with GST** | Six months paid in advance (₹1,36,991) and a ₹50,000 refundable deposit. I found no statement that your own server can connect, so **use it only as a price guide** |
+| [Plivo](https://www.plivo.com/docs/voice/concepts/140-series-provisioning.md) | 30 lines per number | Not published | **Office address in Mumbai or Karnataka required** |
+| [Vobiz](https://www.vobiz.ai/docs/best-practices/140-160-acquisition) | Not stated | [On request](https://www.vobiz.ai/sip-trunking/pricing/in/). Its blog says ₹0.42 a minute for ordinary calls, billed in whole minutes | Lines for 140 numbers are bought separately. No city condition stated |
+
+**One-time costs for 140 numbers** ([Tata's FAQ](https://www.tatatelebusiness.com/pdf/dlt/FAQ.pdf), undated, so confirm):
+
+| Item | Cost |
+|---|---|
+| Register your business (principal entity), valid 5 years | ₹5,900 with GST |
+| Register as the caller (telemarketer), valid 5 years. Needed even when you call only for yourself | ₹5,900 with GST |
+| Telemarketer deposit | ₹50,000, refundable |
+
+At FreJun's terms, the cash needed before the first sales call would be about **₹2.5 lakh**, of which ₹1 lakh is refundable. That is the largest risk in this plan, so ask every provider about a smaller number of lines.
+
+**Not included:** the computer or rented graphics card, lawyer's fee, and electricity. Calls passed to an agent's mobile are probably billed as a second call. TRAI's extra charge of up to ₹0.05 a minute is postponed, not cancelled.
+
+### Which provider to ask first
+
+| Provider | Why | Concern |
 |---|---|---|
-| [Plivo](https://www.plivo.com/sip-trunking/pricing/in/) SIP line | ₹0.38 a minute, ₹200 a month per number | Best to ask first. No large minimum. **Confirm it can give a 140 number** |
-| Vobiz | Ask for a quote | Advertises 140-series numbers |
-| Exotel | Plan from ₹9,999 for 5 months | The CRM already has Exotel dialling code |
-| [Jio SIP](https://wivox.app/blog/sip-trunk-providers-in-india) | ₹499 per channel a month, minimum 30 channels | Too large to start with |
-| Tata Tele | ₹250 to ₹850 per channel a month, 20 or more channels | Too large to start with |
+| **1. Plivo** | Public prices, no minimum for landline numbers, sends key presses, works with your own server | The Mumbai or Karnataka address for 140 numbers |
+| **2. Vobiz** | Publishes its 140 steps, no city condition stated | Indian prices only on request. A young company, founded in 2025 |
+| **3. Exotel** | The CRM already has Exotel dialling code. Sends key presses | [Reported plans of ₹9,999 to ₹49,499](https://www.cloudtalk.io/blog/exotel-pricing/) before GST. Minute rates and 140 price not published |
 
-DLT fees: one source reports [₹5,900 with GST on Jio](https://www.smscountry.com/blog/jio-dlt-registration-guide/), another ₹5,000 to ₹10,000. Ask whether it is charged once or every year; the sources do not agree.
+These firms also sell AI services. You would use only their phone line.
+
+### Other things a phone line needs
+
+| Need | Detail |
+|---|---|
+| Business in India | Both ends of every call must be in India, so the voice server must be too |
+| A computer that stays on | This PC is enough for a staff test, one call at a time. A power or internet cut stops the calls |
+| Internet | About 0.1 Mbps each way per call. A wired connection matters more than speed |
+| Declaration of automated calls | Tell the provider in advance, with the numbers used. Ask how for landlines too |
+| Do Not Disturb check | The operators block 140 calls to clients who refused real estate calls. The CRM does not check this |
+| Proof of consent | Plivo gives [7 days to answer a complaint](https://www.plivo.com/docs/voice/concepts/ucc-management.md) with your logo, the opt-in date and the number. One unanswered complaint stops calls from every number under that registration |
+| Calling hours | Vobiz limits 140 calls to 10:00 to 20:00 on one page and 9:00 to 21:00 on another. The CRM's default of 10:00 to 19:00 fits both |
+
+### What is built and what is not
+
+It costs nothing in licences. The staff test is written and tested with a simulated phone company. **No real call has been made.** [How to use it](../voice-server/README.md#ring-a-staff-members-phone).
+
+| Work | State |
+|---|---|
+| Connect the line's audio to the voice server, and test speech recognition on phone-quality sound | Built. Tested with computer voices only |
+| Pass key presses on, so **9 stops the calls** on a real phone | Built |
+| Staff test that can ring only a short private list of numbers, started by hand. Shows no answer, busy and failed. Normal live mode stays locked until the DLT and 140 details are saved | Built |
+| Dial due calls from the CRM by itself, and record no answer, busy and failed there | Stage 2 |
+| An https address that leads to the voice server, for example a tunnel. Check first that call audio stays in India | Stage 1, needs your decision |
+| Change the CRM rule that accepts only 1600 or 1601 for visit confirmations | Stage 2, only after the written answer |
+| Send visit confirmations from the landline and sales calls from the 140 number | Stage 2 and 3 |
+| Pass a call to a person's mobile | Stage 2 |
+| Export proof of consent for one phone number | Stage 2 |
+
+**How it connects.** Plivo can send call audio and key presses [straight to your voice server](https://plivo.com/docs/voice-agents/audio-streaming/concepts/audio-streaming-guide) at no extra charge. That avoids installing Asterisk, which does not run directly on Windows. Asterisk with a SIP line is the better choice later if you want to change provider easily. Both cost the same per minute.
+
+### Your steps, in order
+
+- [ ] Send the questions below to Plivo and Vobiz
+- [ ] Compare the answers, especially the smallest number of 140 lines and the address condition
+- [ ] Open the provider account yourself and complete the ID check. A business check is needed later for 140
+- [ ] Rent one landline number for the staff test
+- [ ] After a good staff test, take the written answer on visit confirmations to your lawyer
+- [ ] Register on Tata's DLT portal only once you have accepted a 140 quote. Plivo and Vobiz accept no other operator's registration
+
+**Waiting time.** Plivo says landline checks usually take 5 minutes, and its own 140 review the same day. Tata says 3 to 7 working days for each registration.
 
 ### Documents to prepare
 
 Give these **directly to the operator**, never through chat or GitHub. Names must match exactly on every document. Lists differ between operators, so confirm yours.
 
 - [ ] Business PAN card
-- [ ] GST certificate, or TAN
+- [ ] GST certificate, showing the nature of the business
 - [ ] Certificate of incorporation, partnership deed or shop licence
 - [ ] Proof of the business address
-- [ ] Photo ID of the authorised signatory
+- [ ] Aadhaar of the authorised signatory, for the DigiLocker check
 - [ ] Letter authorising that person, on letterhead, signed and stamped
 - [ ] Description of the calls: purpose, sample script, and expected calls a day
 - [ ] The consent form and the opt-out process (part 2 below)
@@ -58,14 +128,16 @@ Give these **directly to the operator**, never through chat or GitHub. Names mus
 
 ### Questions to send the operator
 
-> 1. We are a real estate business. We want to make automated calls, using an AI voice, to people who gave explicit consent. Do you allow this on your SIP line?
-> 2. Can you give us a 140-series number? What does it cost, and how long does approval take?
-> 3. Which number series may we use to confirm a site visit the client asked for? Please confirm in writing.
-> 4. How do we declare automated calls to you, and will you confirm it in writing?
-> 5. How do we register each client's consent, and do you check Do Not Disturb before connecting?
-> 6. What are your per-minute rate, billing block, number rent, DLT fee, deposit and minimum commitment?
-> 7. Can we connect our own Asterisk server over SIP from a fixed address, encrypted? Can a call be transferred to an agent's mobile, and is that billed as a second call?
-> 8. How many calls at once and calls per second do you allow?
+> 1. We are a real estate business. We want to make automated calls, using our own AI voice server, to people who gave explicit consent. Do you allow this?
+> 2. For sales calls we need one 140-series number and only one or two calls at a time. What is the smallest number of lines you will sell, and what is the full monthly price with GST?
+> 3. Is an office address in a particular city or state required for a 140 number? Is a yearly commitment or advance payment required?
+> 4. May we confirm a site visit that the client booked from an ordinary landline number, using an automated voice? Please confirm in writing.
+> 5. How do we declare automated calls to you, for landline and 140 numbers, and will you confirm it in writing?
+> 6. How do we register each client's consent? Is a call to a client on Do Not Disturb connected if they gave us consent?
+> 7. Our agent holds a conversation, so its words vary. What call script or template must we register?
+> 8. What are your per-minute rate, billing block, number rent, deposits and notice period?
+> 9. Can we connect our own server in India, encrypted, and receive key presses? Is a call passed to an agent's mobile billed as a second call?
+> 10. May we test by calling only our own staff before going live?
 
 ## Part 2. Consent drafts
 

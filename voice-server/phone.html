@@ -12,12 +12,13 @@
   small { display: block; opacity: .75; } #log { min-height: 8rem; margin: 1rem 0; }
   .said { padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 10px; margin: .5rem 15% .5rem 0; } .said.client { margin: .5rem 0 .5rem 15%; border-color: var(--accent); }
   form { display: flex; gap: .5rem; } form input { flex: 1; min-width: 0; } [hidden] { display: none !important; }
+  select { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); padding: .4rem; max-width: 100%; } .do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; } #real { border: 1px solid var(--accent); border-radius: 8px; padding: .6rem .8rem; margin: 1rem 0; }
   #warn { border: 1px solid #b7791f; border-radius: 8px; padding: .6rem .8rem; } #ear { display: flex; align-items: center; gap: .6rem; } #ear meter { flex: 1; max-width: 14rem; height: 1rem; }
 </style>
 <h1>Uyron test phone</h1>
 <p id="about">Practice calls waiting in the CRM. No real phone rings.</p>
 <p id="warn" role="alert" hidden></p>
-<div id="pick"><ul id="calls"></ul><button id="again">Refresh</button> <button id="test" type="button">Test sound</button></div>
+<div id="pick"><div id="real" hidden><label for="who"><b>Ring a real phone:</b></label> <select id="who"></select> <small id="hours">Staff only. Uses paid phone minutes. Then press Ring next to a call.</small></div><ul id="calls"></ul><button id="again">Refresh</button> <button id="test" type="button">Test sound</button></div>
 <div id="call" hidden>
   <div id="log" role="log"></div>
   <p id="ear" hidden><b>Microphone on. Speak now</b><meter id="level" min="0" max="1" aria-label="Microphone level"></meter></p>
@@ -27,16 +28,21 @@
 </div>
 <script>
 const $ = (id) => document.getElementById(id), PURPOSE = { requirements: 'Requirements', visit_confirm: 'Confirm site visit', feedback: 'Visit feedback' }, LANG = { en: 'English', ta: 'Tamil', hi: 'Hindi' };
-let info, ws, out, mic, blocked = false, until = 0, playing = [];
+let info, ring, ws, out, mic, blocked = false, until = 0, playing = [];
 async function list() {
   const r = await fetch('/calls'); info = await r.json(); $('calls').replaceChildren();
   if (info.error) { $('about').textContent = info.error; return; }
-  $('about').textContent = 'Practice calls waiting in the CRM. No real phone rings. ' + (!info.calls.some((c) => c.listens) ? 'Speech recognition is off, so you type the client\'s words.' : info.calls.every((c) => c.listens) ? 'Speak into the microphone.' : 'Speak into the microphone on calls marked "Answer and speak". Type on the others.') + (info.speaks.length > 2 ? '' : info.speaks.length ? ` The assistant speaks ${info.speaks.map((l) => LANG[l]).join(' and ')}. Other calls show its words as text.` : ' The assistant\'s voice is off.');
+  $('about').textContent = 'Practice calls waiting in the CRM. ' + (info.phone ? 'Real phones ring only for the staff in the list. ' : 'No real phone rings. ') + (!info.calls.some((c) => c.listens) ? 'Speech recognition is off, so you type the client\'s words.' : info.calls.every((c) => c.listens) ? 'Speak into the microphone.' : 'Speak into the microphone on calls marked "Answer and speak". Type on the others.') + (info.speaks.length > 2 ? '' : info.speaks.length ? ` The assistant speaks ${info.speaks.map((l) => LANG[l]).join(' and ')}. Other calls show its words as text.` : ' The assistant\'s voice is off.');
+  $('real').hidden = !info.phone;
+  if (info.phone) { const was = $('who').value; $('who').replaceChildren(...info.phone.staff.map((s) => new Option(`${s.name}, ending ${s.ends}`, s.id))); if (was) $('who').value = was; if (info.phone.closed) $('hours').textContent = info.phone.closed; }
   for (const c of info.calls) {
     c.speak = c.listens && !blocked;
     const li = document.createElement('li'), who = document.createElement('div'), small = document.createElement('small'), b = document.createElement('button');
     who.textContent = c.name; small.textContent = `${PURPOSE[c.purpose] ?? c.purpose}, ${LANG[c.language] ?? c.language}`; who.append(small);
-    b.textContent = c.speak ? 'Answer and speak' : 'Answer and type'; b.className = 'main'; b.onclick = () => answer(c); li.append(who, b); $('calls').append(li);
+    b.textContent = c.speak ? 'Answer and speak' : 'Answer and type'; b.className = 'main'; b.onclick = () => answer(c);
+    const all = document.createElement('div'); all.className = 'do'; all.append(b);
+    if (info.phone && !info.phone.closed && c.listens && info.speaks.includes(c.language)) { const r = document.createElement('button'); r.textContent = 'Ring'; r.setAttribute('aria-label', `Ring the chosen phone for ${c.name}`); r.onclick = () => ringPhone(c); all.append(r); }
+    li.append(who, all); $('calls').append(li);
   }
   if (!info.calls.length) $('calls').textContent = 'Nothing is waiting. Schedule a practice call in the CRM first.';
 }
@@ -79,9 +85,27 @@ async function answer(c) {
   ws.onclose = () => { mic?.(); $('type').hidden = $('hang').hidden = $('nine').hidden = true; $('back').hidden = false; $('state').textContent = 'Call ended. The summary is on the lead in the CRM.'; };
   if (!c.speak) $('words').focus();
 }
+// A real phone: this page only starts the call and shows what is said.
+async function ringPhone(c) {
+  const who = $('who').selectedOptions[0].text;
+  if (!confirm(`Ring ${who}? This makes a real phone call and uses paid minutes.`)) return;
+  $('warn').hidden = true;
+  const r = await fetch('/ring', { method: 'POST', body: JSON.stringify({ call: c.id, staff: Number($('who').value) }) }).then((x) => x.json()).catch(() => ({ error: 'The voice server did not answer.' }));
+  if (r.error) { $('warn').hidden = false; $('warn').textContent = r.error; return; }
+  $('pick').hidden = true; $('call').hidden = false; $('ear').hidden = $('type').hidden = $('nine').hidden = true; $('hang').hidden = false; $('back').hidden = true; $('log').replaceChildren(); $('log').lang = c.language;
+  let shown = 0; ring = true;
+  for (let now = r; ; now = await fetch('/ring').then((x) => x.json()).catch(() => now)) {
+    for (const m of now.said.slice(shown)) said(m.type === 'client' ? 'client' : 'assistant', m.text);
+    shown = now.said.length;
+    $('state').textContent = now.state === 'ringing' ? `Ringing ${who}` : now.state === 'talking' ? 'In call. Press 9 on the phone to stop the calls.' : now.why;
+    if (now.state === 'ended') break;
+    await new Promise((done) => setTimeout(done, 700));
+  }
+  ring = false; $('hang').hidden = true; $('back').hidden = false;
+}
 $('type').onsubmit = (e) => { e.preventDefault(); const t = $('words').value.trim(); if (t && ws?.readyState === 1) ws.send(t); $('words').value = ''; };
 // Works like the 9 key on a phone. The keyboard's 9 works too, except while typing words.
 function nine() { if (ws?.readyState !== 1 || $('nine').disabled) return; $('nine').disabled = true; ws.send('{"key":"9"}'); }
 $('nine').onclick = nine; document.onkeydown = (e) => { if (e.key === '9' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && e.target !== $('words') && !$('call').hidden) nine(); };
-$('hang').onclick = () => { quiet(); ws.close(); }; $('back').onclick = () => { $('call').hidden = true; $('pick').hidden = false; list(); }; $('again').onclick = list; $('test').onclick = testSound; list();
+$('hang').onclick = () => { if (ring) return fetch('/ring/stop', { method: 'POST' }); quiet(); ws.close(); }; $('back').onclick = () => { $('call').hidden = true; $('pick').hidden = false; list(); }; $('again').onclick = list; $('test').onclick = testSound; list();
 </script>

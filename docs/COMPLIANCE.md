@@ -11,7 +11,7 @@ Main source: TRAI's Telecom Commercial Communications Customer Preference (Third
 | Automated and artificial-voice calls must be declared to your operator, with the numbers used | Live calls refused until this is ticked and the DLT entity ID is saved | Make the declaration |
 | An enquiry supports contact for 7 days, and must be written or digital | Enquiry consent expires after 7 days | Keep the enquiry form or message |
 | Consent must be verifiable and on the operators' digital platform | Live promotional calls need a DLT reference on the consent. Evidence, time and notice version are stored | Register consents |
-| Promotional calls use 140 numbers; service calls use 1600/1601 | Number is checked against the purpose of the call | Obtain the numbers. **Real estate is reported to have no 1601 allotment yet**, so ask your operator |
+| Promotional calls use 140 numbers; service calls use 1600/1601 | Number is checked against the purpose of the call | Obtain the numbers. **Real estate is not on TRAI's 1601 list** (27 November 2026). Plivo allows ordinary landline numbers for service calls instead, which the CRM still refuses. See the phone line plan |
 | Explicit consent for transactional calls lasts 7 days and is renewable | **Not enforced.** Explicit consent has no automatic expiry here | Ask counsel how this applies to visit confirmations |
 | Real estate is a Do Not Disturb category | **DND register is not checked by the CRM** | Use your operator's DLT scrubbing |
 | After an opt-out, consent may not be requested for 90 days | Enforced. The client can still opt in on their own | None |

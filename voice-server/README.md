@@ -69,7 +69,8 @@ English, measured on the same laptop, using computer-made American voices and 18
 | Tamil speech recognition on an ordinary computer | Connected. **Accuracy unknown until people test it** |
 | Tamil and Hindi speech recognition and voice on a graphics card | Written in `worker.py`, **never run on a graphics card** |
 | Detecting speech on noisy calls | Basic. Compares loudness with the background, so noise may confuse it. Replace with Silero VAD on the graphics machine |
-| Phone line, live transfer, recording, several calls at once | **Not built** |
+| Phone line for staff tests (Plivo) | Tested with a simulated phone company on this computer. **No real call has been made** |
+| Live transfer, recording | **Not built** |
 
 ## Files
 
@@ -78,6 +79,7 @@ English, measured on the same laptop, using computer-made American voices and 18
 | `server.py` | Test phone and settings. Answers this computer only |
 | `call.py` | The conversation: turns, interruptions, silence, failures |
 | `turns.py` | Finds where the client starts and stops talking |
+| `telephone.py` | Rings staff phones and connects their sound and keys. Off without its settings |
 | `crm.py` | The only link to the CRM |
 | `engines.py`, `worker.py` | Connect the speech models. Each model runs as its own small program, so either can be swapped |
 | `demo.ts` | The free demo above |
@@ -120,9 +122,38 @@ Measured on an Intel i7-6820HQ, processor only: about 0.8 seconds a label, and 2
 
 The opening line tells the client to press 9. On the test phone, use the **Press 9** button or the 9 key on the keyboard. It works at any moment, also over the opening line, and does not use speech recognition or the language model. The CRM records the opt-out, withdraws the consent and cancels the client's other waiting calls. It is saved even if the client hangs up straight away, and the assistant confirms it only after it is saved.
 
-A real phone line has to pass its key presses on to `Call.key()`. That part comes with the telephone connection and is not written yet.
+On a real phone the 9 key does the same.
 
 Names of projects and places are read as they are written in the CRM, also in Tamil calls.
+
+## Ring a staff member's phone
+
+Off by default. It needs a paid phone company account (Plivo) with a calling number, and an https address that leads to this computer. Costs and steps are in the [phone line plan](../docs/AI_CALLS_PHONE_AND_CONSENT.md).
+
+1. Copy `.env.example` to `.env` in this folder and fill it in yourself. Git ignores that file. Never put the values in chat or on GitHub.
+2. List at most 10 staff in `STAFF_NUMBERS`, only people who agreed to be called.
+3. Point the https address at **port 8110 only**. That port serves only the phone company. Never expose 8100, the test phone.
+4. Run `npm run voice:demo`, choose a person on the test phone page and press **Ring** next to a call.
+
+What keeps it safe:
+
+- It can ring only the numbers in `STAFF_NUMBERS`. The page sends a place in that list, and the CRM sends no phone numbers at all.
+- It rings one phone at a time, between 9 am and 9 pm India time, after you confirm. A call ends after 7 minutes at most.
+- Requests without the phone company's signature are refused.
+- It uses practice calls. Live calling in the CRM stays locked.
+
+Use it with the demo's made-up clients. With a practice call from your own CRM, the answers and a press of 9 would be saved on that real client.
+
+If nobody answers or the line is busy, the page says so and the practice call stays in the list. This is not recorded in the CRM. If voicemail answers, the assistant talks to it and the call is charged.
+
+Recognition on simulated phone sound, 12 short sentences in each language spoken by Windows voices:
+
+| Exactly right | Computer sound | Phone sound | Phone sound with noise |
+|---|---|---|---|
+| English | 8 of 12 | 7 of 12 | 7 of 12 |
+| Tamil | 9 of 12 | 8 of 12 | 8 of 12 |
+
+Many misses are only a different spelling, such as "60" for "sixty". Real voices on real mobile networks will do worse, and have not been measured.
 
 ## More than one call at once
 
@@ -131,5 +162,5 @@ The test phone takes one call at a time. Set `MAX_CALLS` to allow more, for exam
 ## Tests
 
 ```
-py -m unittest test_voice
+py -m unittest test_voice test_telephone
 ```

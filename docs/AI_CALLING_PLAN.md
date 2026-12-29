@@ -111,20 +111,20 @@ Real phone tests of Maya 2 Native in Tamil are not published. Its published spee
 
 ## 5. Phone line and legal requirements in India
 
-You need all of these before calling real clients:
+**The full plan, with prices, steps and questions for the operator, is in [AI_CALLS_PHONE_AND_CONSENT.md](AI_CALLS_PHONE_AND_CONSENT.md).** Checked 29 December 2026. In short:
 
-| Requirement | Cost | Notes |
+| Requirement | Cost, with GST | Notes |
 |---|---|---|
-| SIP line from a licensed provider | Listed: Plivo [₹0.38 a minute and ₹200 a month per number](https://www.plivo.com/sip-trunking/pricing/in/), 30-second billing. A comparison site lists [Jio at ₹499 per channel a month, minimum 30 channels](https://wivox.app/blog/sip-trunk-providers-in-india) | Plivo and similar firms also sell AI services. You would use only the phone line |
-| 140-series number for sales calls | Not published. Ask for a quote | Needs business documents and operator approval |
-| DLT registration | [Reported as ₹5,000 to ₹10,000 or ₹5,900 on Jio](https://bananaflow.ai/blog/dlt-registration-for-voice-calls/) | The operator sets the fee, and may ask for a deposit |
+| Landline number and line, for staff tests and possibly visit confirmations | About ₹300 to ₹360 a month at low volume | Plivo's listed ₹0.38 a minute and ₹200 a month per number |
+| 140-series number for sales calls | About ₹22,800 a month at the one full price published | FreJun and Plivo both require at least 30 lines. Plivo does not publish its price, and asks for an office in Mumbai or Karnataka |
+| DLT registration, as the business and as the caller | About ₹11,800, valid 5 years | Plus a ₹50,000 refundable deposit |
 | Declare automated calling | Not published | [TRAI's rule](https://www.trai.gov.in/sites/default/files/2026-09/PR_No119of2026.pdf): undeclared automated calls are treated as spam |
 | Recorded consent for each client | Free | The CRM stores it |
 | Lawyer's review | Ask for a quote | Calling, recording and data protection |
 
 **When the rules started.** Automated-call declaration applies 60 days after official publication of the September 2026 regulation. Secondary reports put that in mid-November 2026. The [November amendment](https://www.trai.gov.in/sites/default/files/2026-11/Regulation_TCCCPR_04112026.pdf) postponed only the extra charge of up to ₹0.05 a minute.
 
-**An open question for your operator.** TRAI's notes describe the 1601 series as the one for service calls by businesses outside banking and government. [One guide](https://bananaflow.ai/blog/140-160-1600-series-numbers-india/) found it allotted so far only to listed sectors and larger firms, with real estate not covered. Ask in writing which number you may use for site-visit confirmations. Until you have an answer, plan for all calls on a 140 number with explicit consent. The CRM currently insists on 1600 or 1601 for service calls, so this answer may change a rule in it.
+**Visit confirmations.** [TRAI's list of 27 November 2026](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2342597) does not give real estate the 1601 series. Plivo's rules allow an ordinary landline number for service calls by such businesses. Get that in writing. The CRM still insists on 1600 or 1601, so that rule must then change.
 
 **Do not use SIM boxes or ordinary mobile numbers** to avoid these steps.
 
@@ -139,14 +139,14 @@ You need all of these before calling real clients:
 | Graphics card | L4, 24 GB | Used RTX 3090, 24 GB | L40S, 48 GB |
 | Language model | Gemma 4 12B | Gemma 4 12B | Sarvam 30B |
 | Computing | ₹13,530 | About ₹650 electricity (estimate) | ₹28,164 |
-| Phone line, at Plivo's listed rate | ₹1,985 | ₹1,985 | ₹1,985 |
-| **Monthly total** | **about ₹15,500** | **about ₹2,650** | **about ₹30,150** |
+| Call charges, at Plivo's listed rate | ₹2,160 | ₹2,160 | ₹2,160 |
+| **Monthly total, without 140 lines** | **about ₹15,700** | **about ₹2,800** | **about ₹30,300** |
 | **One-time purchase** | None | **₹1.9 to 2.4 lakh** (estimate) | None |
 
 - Rental uses [E2E Networks' listed rates](https://www.e2enetworks.com/pricing), ₹49 and ₹102 an hour, for 9 hours a day, plus 18% GST. Disk storage is extra. Confirm that billing stops when the machine is stopped.
 - Leaving the L4 on all day and night would cost about ₹42,200 a month.
 - The used RTX 3090 is [reported at ₹1.05 to 1.26 lakh](https://sekin.in/ai/laptops-and-gpus/). The rest of the computer and a power backup are my estimate.
-- The phone line figure uses exact minutes. Billing in 30-second blocks, the 140-series number and DLT fees will add to it.
+- Call charges allow for billing in 30-second blocks. **The 140 lines needed for sales calls are extra and could cost more than everything else:** FreJun's published terms come to about ₹22,800 a month, calls included. See section 5.
 - **Buying pays for itself after roughly 15 to 19 months** compared with option A.
 
 **Recommendation:** rent for the prototype and pilot, then buy once call volume and the choice of language model are settled.
@@ -162,8 +162,8 @@ About 40 hours of an L40S: **₹4,814 including GST.** It has enough memory to c
 | Software and models | Free. All open source |
 | Prototype machine | ₹4,814 |
 | Pilot machine, one month of option A | About ₹13,530 plus calls |
-| DLT registration | Reported ₹5,000 to ₹10,000 |
-| 140-series number, lawyer, native speaker review | Ask for quotes |
+| DLT registration | About ₹11,800, plus a ₹50,000 refundable deposit |
+| 140-series lines, lawyer, native speaker review | Ask for quotes |
 | Building it | My work in this app, under your existing plan. Hiring a voice engineer instead would be a separate cost |
 
 ## 7. Minimum hardware
@@ -245,11 +245,11 @@ The working time is a rough estimate of my own time. The dates depend mostly on 
 | 1. Listening test | Accuracy and speed of each model in your languages | 1 to 2 hours | 30 to 50 sample recordings, a rented machine |
 | 2. Working prototype | **Spoken English version done, Tamil listening connected but not yet measured.** Next: Tamil and Hindi voices, then the AI rings an app on your phone | 1 to 2 hours left | Phase 1 passing |
 | 3. CRM features | Property answers, visit booking, transfer, recordings | 2 to 3 hours | Your sales rules |
-| 4. Phone line | Calls to your own staff's mobiles | About 1 hour | Operator documents, 140 number, DLT. Ask the operator how long |
+| 4. Phone line | Calls to your own staff's mobiles. The connection is written and tested with a simulated phone company | About 1 hour | Provider ID check and a landline number, about ₹300 a month. 140 and DLT only before sales calls |
 | 5. Pilot | 50 consented clients, every call reviewed | About 1 hour, plus fixes | Lawyer's review. Allow 2 weeks |
 | 6. Launch | Daily calling | Under 1 hour | Pilot targets met |
 
-**Start the phone line paperwork during phase 1.** It is outside our control and may take the longest.
+**Send the operator questions early.** The answers are outside our control. Do not pay for 140 lines or DLT until staff calls work.
 
 ## 11. Prototype plan
 
