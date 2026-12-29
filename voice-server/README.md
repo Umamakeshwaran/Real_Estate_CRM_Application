@@ -11,11 +11,17 @@ npm run voice:demo
 
 Open http://127.0.0.1:8100 and press **Answer**. This uses a temporary CRM with made-up clients. Your own CRM is not touched and no phone rings.
 
-On this kind of computer you **type** the client's words. English replies are spoken in the voice built into Windows; Tamil and Hindi replies appear as text.
+On this kind of computer you **type** the client's words. Replies are spoken by the voices installed in Windows. English is there already. Tamil and Hindi replies appear as text until you add their voices.
 
-### Speak instead of typing, in English
+### Hear Tamil and Hindi
 
-A one-time free download of about 584 MB, then it works offline. From this folder, in PowerShell:
+Free, from Microsoft, and it works offline. In Windows: **Settings > Time & Language > Speech > Manage voices > Add voices**, choose **Tamil (India)** or **Hindi**, and press **Add**. When it has finished, press **Refresh** on the test phone. **Test sound** there checks your speaker. These voices are for trying the conversation on this computer. They sound robotic, and are not meant for real calls.
+
+Use headphones if you can. The assistant ignores the quiet echo of its own voice, but a loud speaker close to the microphone can still make it interrupt itself.
+
+### Speak instead of typing, in English and Tamil
+
+A one-time free download of about 584 MB for English and 493 MB more for Tamil, then it works offline. From this folder, in PowerShell:
 
 ```
 py -m venv .venv-ears
@@ -23,9 +29,21 @@ py -m venv .venv-ears
 .venv-ears\Scripts\hf download Systran/faster-whisper-small.en --revision d1d751a5f8271d482d14ca55d9e2deeebbae577f --local-dir models/whisper-small.en
 ```
 
-`npm run voice:demo` then uses it by itself. Allow the microphone when the browser asks. Tamil and Hindi calls are still typed: hearing and speaking them needs the graphics card described in the [plan](../docs/AI_CALLING_PLAN.md).
+For Tamil, also run:
 
-Measured on a laptop with an Intel i7-6820HQ, using computer-made American voices and 18 sentences, each once clean and once in noisy phone quality:
+```
+.venv-ears\Scripts\hf download sulabhkatiyar/indicconformer-120m-onnx ta/model.onnx ta/vocab.json --revision 16f1697d0631c9bb88e371fca24577efe0aa8617 --local-dir models/tamil-download
+move models\tamil-download\ta models\indicconformer-ta
+(Get-FileHash models\indicconformer-ta\model.onnx).Hash -eq '5770cfa60b7c528cb51c1c863e07ee2e3f47d66005ffb587399caea3f6338cad'
+```
+
+The last line must say `True`. The model is IndicConformer by AI4Bharat (MIT licence), in a copy converted by another Hugging Face user (CC BY 4.0).
+
+`npm run voice:demo` then uses it by itself. Open the test phone in Chrome or Edge and allow the microphone when asked. The browser pane inside the Claude app blocks microphones. Hindi calls are still typed. Natural Tamil and Hindi voices need the graphics card described in the [plan](../docs/AI_CALLING_PLAN.md).
+
+**Tamil accuracy with real people has not been measured.** With the Windows Tamil voice, 12 of 20 short sentences came back exactly right, and 10 to 12 of 20 with room noise added. The same sentences were used to choose a setting. It is quick (about 0.2 seconds a sentence on an Intel i7-6820HQ), and it writes nothing for silence or steady noise. English words come back in Tamil letters, such as "ஸ்டாப்", and the CRM understands the common ones. Both models together use about 0.9 GB of memory.
+
+English, measured on the same laptop, using computer-made American voices and 18 sentences, each once clean and once in noisy phone quality:
 
 | | Result |
 |---|---|
@@ -46,7 +64,8 @@ Measured on a laptop with an Intel i7-6820HQ, using computer-made American voice
 | Client interrupts, stays silent, hangs up, or is not understood | Tested with made-up sound |
 | Voice server or CRM link fails during a call | Tested. The client's sales agent gets an urgent call-back task |
 | English speech recognition on an ordinary computer | Tested with a computer-made voice, up to a booked visit. **Not tested with a person or a microphone** |
-| Tamil and Hindi speech recognition and voice | Written in `worker.py`, **never run on a graphics card** |
+| Tamil speech recognition on an ordinary computer | Connected. **Accuracy unknown until people test it** |
+| Tamil and Hindi speech recognition and voice on a graphics card | Written in `worker.py`, **never run on a graphics card** |
 | Detecting speech on noisy calls | Basic. Compares loudness with the background, so noise may confuse it. Replace with Silero VAD on the graphics machine |
 | Phone line, live transfer, recording, several calls at once | **Not built** |
 

@@ -15,6 +15,7 @@ class Turns:
         self.before = collections.deque(maxlen=keep_ms // FRAME_MS + self.start)
         self.noise, self.rest, self.said = floor, b"", None
         self.loud = self.quiet = 0
+        self.guard = False  # True while the assistant speaks: its own voice can come back through the microphone
 
     def feed(self, audio):
         """Yields ("start", None) when the client begins and ("end", audio) when they finish."""
@@ -24,7 +25,7 @@ class Turns:
         for i in range(0, cut, FRAME):
             frame = data[i:i + FRAME]
             level = float(np.sqrt(np.mean(np.frombuffer(frame, "<i2").astype(np.float32) ** 2)))
-            voiced = level > max(250.0, self.noise * 3)
+            voiced = level > (max(1500.0, self.noise * 3) if self.guard else max(250.0, self.noise * 3))
             if self.said is None:
                 # Follow the background down quickly and up slowly, so speech does not raise it.
                 self.noise += (level - self.noise) * (0.2 if level < self.noise else 0.02 if not voiced else 0.002)

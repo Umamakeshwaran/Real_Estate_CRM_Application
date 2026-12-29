@@ -7,7 +7,7 @@ Prepared 28 December 2026. Prices and licences were checked that day. Nothing ha
 | Workstream | State | Blocked by |
 |---|---|---|
 | 1. Voice models | Test program and recording script ready in [voice-test](../voice-test/README.md). **No model has been measured** | **No recordings supplied yet**, then a rented machine (about ₹4,814) |
-| 2. Voice server | **First version works** on this computer, with spoken English or typed Tamil and Hindi: [voice-server](../voice-server/README.md). It books a visit, saves a summary, and updates the lead's status and next follow-up | Real speech needs the rented machine |
+| 2. Voice server | **First version works** on this computer, with spoken English and Tamil or typed Hindi: [voice-server](../voice-server/README.md). It books a visit, saves a summary, and updates the lead's status and next follow-up | Real speech needs the rented machine |
 | 3. Phone line | [Checklist, operator questions and document list](AI_CALLS_PHONE_AND_CONSENT.md) ready | You contact an operator |
 | 4. Consent and legal | [Drafts in three languages and questions for a lawyer](AI_CALLS_PHONE_AND_CONSENT.md) ready | Your lawyer |
 
@@ -217,7 +217,7 @@ The working time is a rough estimate of my own time. The dates depend mostly on 
 |---|---|---|---|
 | 0. Decisions | Section 12 answered | None | You |
 | 1. Listening test | Accuracy and speed of each model in your languages | 1 to 2 hours | 30 to 50 sample recordings, a rented machine |
-| 2. Working prototype | **Spoken English version done.** Next: spoken Tamil and Hindi, then the AI rings an app on your phone | 1 to 2 hours left | Phase 1 passing |
+| 2. Working prototype | **Spoken English version done, Tamil listening connected but not yet measured.** Next: Tamil and Hindi voices, then the AI rings an app on your phone | 1 to 2 hours left | Phase 1 passing |
 | 3. CRM features | Property answers, visit booking, transfer, recordings | 2 to 3 hours | Your sales rules |
 | 4. Phone line | Calls to your own staff's mobiles | About 1 hour | Operator documents, 140 number, DLT. Ask the operator how long |
 | 5. Pilot | 50 consented clients, every call reviewed | About 1 hour, plus fixes | Lawyer's review. Allow 2 weeks |

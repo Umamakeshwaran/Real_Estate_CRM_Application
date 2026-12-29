@@ -4,7 +4,7 @@
   VOICE_BRIDGE_SECRET   the same secret as in the CRM
   EARS_URL              speech to text service. Without it, the client's words are typed on the test phone
   EARS_LANGUAGES        languages that service knows, for example en or en,ta,hi. Default: all three
-  VOICE_URL             text to speech service, or "windows" for the built-in English voice. Without it, replies are shown as text
+  VOICE_URL             text to speech service, or "windows" for the voices installed in Windows. Without it, replies are shown as text
   PORT                  default 8100
 
 The test phone is at http://127.0.0.1:8100 and answers this computer only.
@@ -71,8 +71,16 @@ def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), 
         except (aiohttp.ClientError, TimeoutError) as e:
             log.error("CRM not reachable: %s", type(e).__name__)
             return web.json_response({"error": "The CRM did not answer. Check CRM_URL and VOICE_BRIDGE_SECRET."}, status=502)
-        return web.json_response({"speaks": voice_url if voice_url in ("", "windows") else "all",
+        speaks = [] if not voice_url else await windows_speaks() if voice_url == "windows" else ["en", "ta", "hi"]
+        return web.json_response({"speaks": speaks,
                                   "calls": [{"id": k, "name": c["client_name"], "language": c["language"], "purpose": c["purpose"], "listens": bool(ears_url) and c["language"] in hears} for k, c in waiting.items()]})
+
+    async def windows_speaks():
+        try:
+            return sorted(await engines.windows_languages() & {"en", "ta", "hi"})
+        except Exception as e:
+            log.error("could not list the Windows voices: %s", type(e).__name__)
+            return []
 
     async def phone(request):
         ws = web.WebSocketResponse(max_msg_size=64_000, heartbeat=20)

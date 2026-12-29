@@ -85,6 +85,16 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(job, 5)
         self.assertEqual((line.stops, crm.turns), (1, ["yes", "stop"]))
 
+    async def test_its_own_echo_does_not_stop_it(self):
+        crm, line, heard = FakeCrm(), Line(), []
+        async def hear(audio, lang): heard.append(audio); return "yes"
+        call = Call(crm, "t", line, hear, lambda t, l: speech(t, l, 1.5))
+        job = asyncio.create_task(call.run()); call.typed("yes")
+        await until(lambda: "reply 1" in line.lines("assistant")); await asyncio.sleep(0.05)
+        call.audio(sound(1, 1200)); await asyncio.sleep(0.7); self.assertEqual((line.stops, heard), (0, []))
+        call.audio(sound(0.3, 6000)); await asyncio.sleep(0.7); self.assertEqual(line.stops, 1)  # a client who really cuts in still can
+        job.cancel()
+
     async def test_not_understood_goes_to_a_person(self):
         crm, line = FakeCrm(), Line()
         async def hear(audio, lang): return " "
@@ -102,6 +112,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("call", "ERROR"): await asyncio.wait_for(call.run(), 5)
         self.assertEqual(crm.ends, ["technical"])
         crm, line = FakeCrm(blocked="No consent"), Line(); await call_and_wait(crm, line); self.assertEqual((line.lines("blocked"), line.audio), (["No consent"], 0))
+
+    async def test_someone_reading_or_typing_gets_longer(self):
+        async def hear(audio, lang): return "yes"
+        async def first_nudge(ears, voice, text):
+            crm, line, clock = FakeCrm(), Line(), asyncio.get_running_loop().time
+            async def start(_): return {"text": text, "language": "en"}
+            crm.start = start; began = clock()
+            job = asyncio.create_task(Call(crm, "t", line, ears, voice, silence=0.2).run())
+            await until(lambda: len(line.lines("assistant")) > 1); job.cancel()
+            return clock() - began
+        spoken, read, typed = await asyncio.gather(first_nudge(hear, speech, "x" * 240), first_nudge(hear, None, "x" * 240), first_nudge(None, None, "x" * 240))
+        self.assertLess(spoken, 0.7); self.assertGreater(read, 0.75); self.assertGreater(typed, read + 0.2)
 
     async def test_services_and_test_phone(self):
         crm, said = web.Application(), []

@@ -5,7 +5,7 @@ from turns import Turns
 log = logging.getLogger("call")
 SPEAK_RATE = 24000
 AHEAD = 0.25          # seconds of speech sent early, so playback never runs dry
-BARGE = 0.3           # the client must talk this long before the assistant stops
+BARGE = 0.5           # the client must talk this long before the assistant stops
 SILENCE = 8.0         # seconds of silence before asking again
 LONGEST = 300.0       # seconds
 SORRY = {
@@ -25,6 +25,8 @@ class Call:
         self.hears = hears  # the languages the speech engine knows, or None for all
         self.turns, self.heard = Turns(), asyncio.Queue()
         self.talking_since, self.can_interrupt, self.replies = None, False, []
+        self.unguard = None
+        self.to_read = 0  # letters shown on the test phone without being spoken
 
     # ---------- what the line gives us ----------
     def audio(self, data):
@@ -98,7 +100,8 @@ class Call:
 
     async def next_words(self):
         """Waits for the client. Someone in the middle of a sentence is never timed out."""
-        deadline = time.monotonic() + self.silence
+        # Someone reading the assistant's words, or typing the answer, needs longer than someone on a phone.
+        deadline = time.monotonic() + self.silence * ((1 if self.ears else 3) + self.to_read / 80)
         while True:
             try:
                 return await asyncio.wait_for(self.heard.get(), 0.1)
@@ -108,24 +111,31 @@ class Call:
 
     async def say(self, text, interruptible=True, since=None):
         await self.line.tell("assistant", text=text)
+        self.to_read = len(text)
         if not self.voice:
             return
         begun, sent, stream = None, 0, self.voice(text, self.lang)
+        if self.unguard:
+            self.unguard.cancel()
+        self.turns.guard = True
         try:
             async for chunk in stream:
                 if begun is None:
-                    begun = time.monotonic()
+                    begun, self.to_read = time.monotonic(), 0
                     if since:
                         self.replies.append(begun - since)
                         await self.line.tell("delay", ms=round((begun - since) * 1000))
                 await self.line.send_audio(chunk)
                 sent += len(chunk) / 2 / SPEAK_RATE
                 if await self.wait_until(begun + sent - AHEAD, interruptible):
+                    self.turns.guard = False
                     return
             if begun is not None:
                 await self.wait_until(begun + sent, interruptible)
         finally:
             await stream.aclose()
+            # The last of its voice reaches the microphone a little after it was sent.
+            self.unguard = asyncio.get_running_loop().call_later(0.4, setattr, self.turns, "guard", False)
 
     async def wait_until(self, when, interruptible):
         """True if the client cut in."""

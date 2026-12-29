@@ -1,6 +1,6 @@
 """Runs one speech model as a small local service, in that model's own Python environment.
 
-  .venv-ears/Scripts/python worker.py hear-pc   English speech to text on port 8101, on an ordinary computer (Whisper small.en)
+  .venv-ears/Scripts/python worker.py hear-pc   speech to text on port 8101, on an ordinary computer (Whisper small.en for English, IndicConformer 120M for Tamil)
   .venv-stt/bin/python worker.py hear     speech to text on port 8101 (IndicConformer for Tamil and Hindi, Whisper for English)
   .venv-tts/bin/python worker.py speak    text to speech on port 8102 (Maya 2 Native)
 
@@ -18,7 +18,40 @@ WORDS = "A call about buying property in Chennai. Budget 40 lakhs, 1.5 crore. Pl
 AREAS = "Velachery, Tambaram, Kelambakkam, Muttukadu."
 
 
-def load_hear_pc(folder=Path(__file__).resolve().parent / "models/whisper-small.en"):
+MODELS = Path(__file__).resolve().parent / "models"
+
+
+def load_tamil(folder=MODELS / "indicconformer-ta"):
+    """The model writes 22 languages, 256 word pieces each. Only the Tamil ones are allowed to win."""
+    import json, numpy, onnxruntime
+    from faster_whisper.feature_extractor import FeatureExtractor
+    from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
+    pieces, first = json.loads((folder / "vocab.json").read_text("utf-8")), 19 * 256
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 4
+    model = onnxruntime.InferenceSession(str(folder / "model.onnx"), options, providers=["CPUExecutionProvider"])
+    bands, window = FeatureExtractor.get_mel_filters(16000, 512, 80), numpy.pad(numpy.hanning(400), 56)
+
+    def hear(sound):
+        speech = get_speech_timestamps(sound, VadOptions(speech_pad_ms=200, min_silence_duration_ms=500))
+        if not speech:
+            return ""
+        sound = numpy.concatenate(collect_chunks(sound, speech)[0])
+        # In perfect silence between words the model loses the first word, so a little hiss is added.
+        sound = sound + numpy.random.default_rng(0).normal(0, 0.001, len(sound))
+        # The same sound picture the model was trained on: 80 bands, one column every 10 ms, each band levelled.
+        sound = numpy.pad(numpy.append(sound[:1], sound[1:] - 0.97 * sound[:-1]), 256)
+        columns = numpy.lib.stride_tricks.sliding_window_view(sound, 512)[::160] * window
+        picture = numpy.log(bands @ (numpy.abs(numpy.fft.rfft(columns)) ** 2).T + 2**-24)
+        picture = (picture - picture.mean(1, keepdims=True)) / (picture.std(1, ddof=1, keepdims=True) + 1e-5)
+        scores = model.run(None, {"audio_signal": picture[None].astype("f"), "length": numpy.array([picture.shape[1]])})[0][0]
+        best = numpy.column_stack([scores[:, first:first + 256], scores[:, -1]]).argmax(1)
+        kept = [b for i, b in enumerate(best) if b not in (0, 256) and (i == 0 or b != best[i - 1])]
+        return "".join(pieces[first + b] for b in kept).replace("\u2581", " ").strip()
+    return hear
+
+
+def load_hear_pc(folder=MODELS / "whisper-small.en"):
     import numpy
     import faster_whisper.transcribe as inside
     from faster_whisper import WhisperModel
@@ -27,10 +60,14 @@ def load_hear_pc(folder=Path(__file__).resolve().parent / "models/whisper-small.
     inside.pad_or_trim = lambda a, length=3000, **k: pad(a, min(length, frames[0]), **k)
     model = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
 
+    tamil = load_tamil() if (MODELS / "indicconformer-ta/model.onnx").exists() else None
+
     def hear(audio, lang):
+        sound = numpy.frombuffer(audio, "<i2").astype(numpy.float32) / 32768
+        if lang == "ta" and tamil:
+            return tamil(sound)
         if lang != "en":
             return ""
-        sound = numpy.frombuffer(audio, "<i2").astype(numpy.float32) / 32768
         # Without the speech filter, Whisper writes words such as "Thank you" when it hears only noise.
         # Too little room after the words, or no limit on length, can make it repeat itself for half a minute.
         frames[0] = min(3000, max(800, len(sound) // 160 + 300))
@@ -115,7 +152,7 @@ def speak_app(speak):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["hear-pc"]:
-        web.run_app(hear_app(load_hear_pc()), host="127.0.0.1", port=8101)
+        web.run_app(hear_app(load_hear_pc()), host="127.0.0.1", port=int(os.environ.get("EARS_PORT", 8101)))
     elif sys.argv[1:] == ["hear"]:
         web.run_app(hear_app(load_hear()), host="127.0.0.1", port=8101)
     elif sys.argv[1:] == ["speak"]:

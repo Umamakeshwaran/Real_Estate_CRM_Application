@@ -117,3 +117,40 @@ test('opt-out and human phrases are recognised in every language offered', () =>
     assert.equal(globalIntent(person, { step: 1 }, l)?.state.wants_human, true, person);
   }
 });
+
+test('an answer that is only "yes" is asked again once, in every scripted language', () => {
+  const c = (language: string, purpose: Ctx['purpose'] = 'requirements'): Ctx => ({ company: 'Uyron', clientName: 'Test', purpose, language, project: null, appointment: null });
+  const now = new Date('2026-12-28T06:00:00Z');
+  const talk = (x: Ctx, lines: string[]) => { let s: State = { step: 0 }, end = false; const said: string[] = []; for (const l of lines) { assert.equal(end, false, `ended before "${l}"`); const r = scriptedReply(x, s, l, now); s = r.state; end = r.end; said.push(r.text); } return { s, end, said }; };
+  for (const [l, yes, type, budget, when] of [
+    ['ta', 'சரி', 'வேளச்சேரியில் மனை', '60 லட்சம்', 'சனிக்கிழமை காலை பத்து மணிக்கு'], ['ta', 'ஆமாங்க, சரிங்க.', 'வில்லா, தாம்பரம்', '1 கோடி', 'நாளைக்கு சாயங்காலம் அஞ்சு மணிக்கு'],
+    ['en', 'Yes, okay.', 'a plot in Tambaram', '60 lakhs', 'Saturday at 10 am'], ['hi', 'जी हाँ', 'तांबरम में प्लॉट', '60 लाख', 'शनिवार सुबह दस बजे'],
+  ]) {
+    const full = talk(c(l), [yes, yes, type, budget, yes, when, yes]);
+    assert.equal(full.end, true); assert.equal(full.s.location, type); assert.ok(full.s.property_type); assert.equal(full.s.visit_agreed, true, when); assert.equal(outcomeOf(full.s, 'requirements'), 'visit_booked');
+    // Someone who only ever says yes is asked once more each time, then the call moves on.
+    const vague = talk(c(l), [yes, yes, yes, budget, yes, yes]);
+    assert.equal(vague.end, true); assert.equal(vague.s.location, undefined); assert.equal(vague.s.visit_preference, undefined); assert.equal(outcomeOf(vague.s, 'requirements'), 'visit_requested');
+    const resched = talk(c(l, 'visit_confirm'), [yes, l === 'ta' ? 'முடியாது' : l === 'hi' ? 'नहीं' : 'no', yes, when]);
+    assert.equal(resched.end, true); assert.equal(resched.s.visit_preference, when);
+  }
+  assert.equal(outcomeOf(talk(c('ta'), ['சரி', 'மனை', '60 லட்சம்', 'சரி', 'வேண்டாம்']).s, 'requirements'), 'requirements_collected');
+  assert.equal(talk(c('ta'), ['சரி', 'மனை', '60 லட்சம்', 'சனிக்கிழமை']).s.visit_preference, 'சனிக்கிழமை');
+  assert.ok(talk(c('ta'), ['சரி', 'சரி', 'நிறுத்து']).s.opted_out);
+});
+
+test('English words written in Tamil letters are understood', () => {
+  const intent = (t: string) => { const s = globalIntent(t, { step: 1 }, 'ta')?.state; return s?.opted_out ? 'stop' : s?.wants_human ? 'human' : undefined; };
+  for (const t of ['ஸ்டாப்', 'ஸ்டாப் பண்ணுங்க', 'ஸ்டாப்புங்க', 'டோன்ட் கால் மீ', 'கால் பண்ணாதீங்க']) assert.equal(intent(t), 'stop', t);
+  for (const t of ['ஏஜென்ட்', 'எஜென்ட்', 'அஜெண்ட் கிட்ட பேசணும்', 'ஏஜன்ட்கிட்ட பேசணும்', 'மேனேஜர் கிட்ட பேசணும்', 'ஆள் கிட்ட பேசணும்', 'யாராவது கிட்ட பேசணும்']) assert.equal(intent(t), 'human', t);
+  for (const t of ['பஸ் ஸ்டாப் பக்கத்துல மனை', 'போர் வாட்டர் இருக்கா', 'நாட்டுல', 'வேளச்சேரியில் மனை', 'கால் ஏக்கர் நிலம்', 'நாளைக்கு மாலை', 'ஆமாங்க சரிங்க']) assert.equal(intent(t), undefined, t);
+  for (const [t, n] of [['சிக்ஸ்டி லேக்ஸ்', 6e6], ['அறுபது லேக்ஸ்ல', 6e6], ['செவன்டி ஃபைவ் லேக்ஸ்', 7.5e6], ['ஒன் க்ரோர்', 1e7], ['ஃபிப்டி லட்சம்', 5e6], ['அறுபது லட்சம்', 6e6]] as const) assert.equal(parseBudget(t), n, t);
+  for (const [t, k] of [['ப்ளாட் வேணும்', 'plots'], ['பிளாட்', 'plots'], ['ஃப்ளாட்', 'apartments'], ['ஷாப்', 'commercial']] as const) assert.equal(parseType(t), k, t);
+  const now = new Date('2026-12-28T06:00:00Z'), at = (t: string) => parseWhen(t, now)?.toISOString();
+  assert.equal(at('சாட்டர்டே மார்னிங் டென் ஓ கிளாக்'), '2027-01-02T04:30:00.000Z'); assert.equal(at('சண்டே ஈவினிங் ஃபைவ்'), '2027-01-03T11:30:00.000Z'); assert.equal(at('டுமாரோ ஃபைவ் பிஎம்'), '2026-12-29T11:30:00.000Z');
+  const c: Ctx = { company: 'Uyron', clientName: 'Test', purpose: 'requirements', language: 'ta', project: null, appointment: null };
+  let s: State = { step: 0 }; for (const t of ['யெஸ்', 'வேளச்சேரியில ப்ளாட்', 'சிக்ஸ்டி லேக்ஸ்', 'எஸ்', 'சாட்டர்டே மார்னிங் டென்', 'யெஸ்']) s = scriptedReply(c, s, t, now).state;
+  assert.equal(s.visit_agreed, true); assert.equal(s.location, 'வேளச்சேரியில ப்ளாட்', "the client's own words are kept");
+  assert.equal(scriptedReply(c, { step: 5, visit_at: '2027-01-02T04:30:00.000Z' }, 'நோ', now).state.visit_agreed, undefined);
+  assert.equal(scriptedReply(c, { step: 0 }, 'அப்புறம் பேசலாம்', now).state.callback, true);
+});

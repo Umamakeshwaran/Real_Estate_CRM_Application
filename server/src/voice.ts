@@ -110,7 +110,7 @@ export async function finishCall(db: Db, id: number, gaveUp?: State['gave_up']) 
     if (outcome === 'visit_booked') await task('site_visit', 'Site visit booked on the AI call', 0, s.visit_at);
     if (outcome === 'not_understood') await task('call', 'The AI assistant could not understand the client. Call them', 0.5);
     if (outcome === 'technical') await task('call', 'The AI call broke off. Call the client', 0.5);
-    if (outcome === 'visit_requested') await task('call', `Confirm site visit, client prefers: ${s.visit_preference}`, 2);
+    if (outcome === 'visit_requested') await task('call', `Confirm site visit${s.visit_preference ? `, client prefers: ${s.visit_preference}` : ', ask for a day and time'}`, 2);
     if (outcome === 'reschedule_requested') await task('call', `Reschedule site visit${s.visit_preference ? `, client prefers: ${s.visit_preference}` : ''}`, 2);
     if (purpose === 'visit_confirm' && call.followup_id && outcome === 'visit_confirmed') await q('UPDATE followups SET client_confirmed = true WHERE id = $1', [call.followup_id]);
     // Only early open stages move by themselves. Everything later is a person's decision.

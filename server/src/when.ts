@@ -12,7 +12,14 @@ const WEEKDAYS = [
 const AFTER_TOMORROW = any('day after tomorrow|நாளை மறுநாள்|நாளன்னைக்கு|நாளைக்கு மறுநாள்|परसों'), TOMORROW = any('tomorrow|நாளை|कल'), TODAY = any('today|இன்று|இன்னைக்கு|இன்னிக்கு|आज');
 // Dates and "next week" need a calendar conversation, so they are left to a person.
 const DATE = any('january|february|march|april|june|july|august|september|october|november|december|next week|week after|அடுத்த வார|जनवरी|फरवरी|मार्च|अप्रैल|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर|अगले हफ्ते|अगले सप्ताह|தேதி|तारीख|ஜனவரி|பிப்ரவரி|மார்ச்|ஏப்ரல்|ஜூன்|ஜூலை|ஆகஸ்ட்|செப்டம்பர்|அக்டோபர்|நவம்பர்|டிசம்பர்');
+const SOMETIME = any('எப்ப|எப்போ|வார இறுதி|வீக்கெண்ட்|कभी भी|वीकेंड|किसी भी');
 const MORNING = any('morning|காலை|सुबह'), LATER = any('afternoon|evening|night|noon|மதிய|மத்தியான|சாயங்கால|சாயந்தர|மாலை|இரவு|ராத்திரி|दोपहर|शाम|रात');
+
+/** True when the client named any day or time, even one too vague to book. */
+export function mentionsTime(text: string) {
+  const t = digits(text);
+  return /\d|\b(?:any ?time|any day|week ?end)/.test(t) || [...WEEKDAYS, AFTER_TOMORROW, TOMORROW, TODAY, DATE, MORNING, LATER, SOMETIME].some((w) => w.test(t));
+}
 
 function dayOf(t: string, now: Date): number | undefined {
   if (DATE.test(t)) return;

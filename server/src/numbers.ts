@@ -1,6 +1,8 @@
 // Turns numbers spoken as words into digits: "seventy lakhs", "எழுபது லட்சம்", "सवा करोड़".
 // Speech recognition usually writes what it heard, so clients' budgets arrive as words.
 
+import { english } from './loanwords.ts';
+
 /** One spelling for characters that look the same but are stored or typed differently in Hindi. */
 export const plain = (s: string) => s.normalize('NFD').replace(/\u093c/g, '').replace(/\u0901/g, '\u0902').normalize('NFC').toLowerCase();
 
@@ -56,7 +58,7 @@ const POINT = /(\d+|ஒரு)\s*(?:point|पॉइंट|पॉइन्ट|प
 const sum = (...n: number[]) => String(+n.reduce((a, b) => a + b, 0).toFixed(4));
 
 export function digits(text: string): string {
-  return plain(text)
+  return plain(english(text))
     .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0xbe6))
     .replace(/(?<=\d),(?=\d)/g, '')
     .replace(NUMBER, (w) => String(words.get(w)))

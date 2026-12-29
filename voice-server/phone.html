@@ -12,27 +12,31 @@
   small { display: block; opacity: .75; } #log { min-height: 8rem; margin: 1rem 0; }
   .said { padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 10px; margin: .5rem 15% .5rem 0; } .said.client { margin: .5rem 0 .5rem 15%; border-color: var(--accent); }
   form { display: flex; gap: .5rem; } form input { flex: 1; min-width: 0; } [hidden] { display: none !important; }
+  #warn { border: 1px solid #b7791f; border-radius: 8px; padding: .6rem .8rem; } #ear { display: flex; align-items: center; gap: .6rem; } #ear meter { flex: 1; max-width: 14rem; height: 1rem; }
 </style>
 <h1>Uyron test phone</h1>
 <p id="about">Practice calls waiting in the CRM. No real phone rings.</p>
-<div id="pick"><ul id="calls"></ul><button id="again">Refresh</button></div>
+<p id="warn" role="alert" hidden></p>
+<div id="pick"><ul id="calls"></ul><button id="again">Refresh</button> <button id="test" type="button">Test sound</button></div>
 <div id="call" hidden>
   <div id="log" role="log"></div>
+  <p id="ear" hidden><b>Microphone on. Speak now</b><meter id="level" min="0" max="1" aria-label="Microphone level"></meter></p>
   <form id="type"><input id="words" aria-label="Type the client's reply" placeholder="Type the client's reply" autocomplete="off"><button class="main">Say</button></form>
   <p id="state" role="status"></p>
   <button id="hang" class="end">Hang up</button> <button id="back" hidden>Back to the list</button>
 </div>
 <script>
 const $ = (id) => document.getElementById(id), PURPOSE = { requirements: 'Requirements', visit_confirm: 'Confirm site visit', feedback: 'Visit feedback' }, LANG = { en: 'English', ta: 'Tamil', hi: 'Hindi' };
-let info, ws, out, mic, until = 0, playing = [];
+let info, ws, out, mic, blocked = false, until = 0, playing = [];
 async function list() {
   const r = await fetch('/calls'); info = await r.json(); $('calls').replaceChildren();
   if (info.error) { $('about').textContent = info.error; return; }
-  $('about').textContent = 'Practice calls waiting in the CRM. No real phone rings. ' + (!info.calls.some((c) => c.listens) ? 'Speech recognition is off, so you type the client\'s words.' : info.calls.every((c) => c.listens) ? 'Speak into the microphone.' : 'Speak into the microphone on calls marked Speak. Type on the others.') + (info.speaks === 'windows' ? ' The assistant speaks English only.' : info.speaks ? '' : ' The assistant\'s voice is off.');
+  $('about').textContent = 'Practice calls waiting in the CRM. No real phone rings. ' + (!info.calls.some((c) => c.listens) ? 'Speech recognition is off, so you type the client\'s words.' : info.calls.every((c) => c.listens) ? 'Speak into the microphone.' : 'Speak into the microphone on calls marked "Answer and speak". Type on the others.') + (info.speaks.length > 2 ? '' : info.speaks.length ? ` The assistant speaks ${info.speaks.map((l) => LANG[l]).join(' and ')}. Other calls show its words as text.` : ' The assistant\'s voice is off.');
   for (const c of info.calls) {
+    c.speak = c.listens && !blocked;
     const li = document.createElement('li'), who = document.createElement('div'), small = document.createElement('small'), b = document.createElement('button');
-    who.textContent = c.name; small.textContent = `${PURPOSE[c.purpose] ?? c.purpose}, ${LANG[c.language] ?? c.language}. ${c.listens ? 'Speak' : 'Type'}`; who.append(small);
-    b.textContent = 'Answer'; b.className = 'main'; b.onclick = () => answer(c); li.append(who, b); $('calls').append(li);
+    who.textContent = c.name; small.textContent = `${PURPOSE[c.purpose] ?? c.purpose}, ${LANG[c.language] ?? c.language}`; who.append(small);
+    b.textContent = c.speak ? 'Answer and speak' : 'Answer and type'; b.className = 'main'; b.onclick = () => answer(c); li.append(who, b); $('calls').append(li);
   }
   if (!info.calls.length) $('calls').textContent = 'Nothing is waiting. Schedule a practice call in the CRM first.';
 }
@@ -43,14 +47,29 @@ function play(data) {
   const s = out.createBufferSource(); s.buffer = b; s.connect(out.destination); until = Math.max(until, out.currentTime + 0.05); s.start(until); until += b.duration;
   playing.push(s); s.onended = () => { playing = playing.filter((x) => x !== s); };
 }
+async function openMic() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule('/mic.js'); const node = new AudioWorkletNode(ctx, 'mic'); ctx.createMediaStreamSource(stream).connect(node);
+  node.port.onmessage = ({ data }) => { let top = 0; for (const v of new Int16Array(data)) top = Math.max(top, Math.abs(v)); $('level').value = Math.sqrt(top / 32768); if (ws?.readyState === 1) ws.send(data); };
+  mic = () => { stream.getTracks().forEach((t) => t.stop()); ctx.close(); mic = null; $('ear').hidden = true; };
+}
+// Browsers allow sound only right after a click, so it is opened before the microphone question, which can take a while to answer.
+async function openSound() { if (!out || out.state === 'closed') out = new AudioContext({ sampleRate: 24000 }); until = 0; await Promise.race([out.resume(), new Promise((r) => setTimeout(r, 500))]); return out.state === 'running'; }
+async function testSound() {
+  const ok = await openSound(), tone = out.createOscillator(), soft = out.createGain(); soft.gain.value = 0.2; tone.connect(soft).connect(out.destination); tone.start(); tone.stop(out.currentTime + 0.7);
+  $('warn').hidden = false; $('warn').textContent = ok ? 'A tone just played. If you did not hear it, check the volume, that this browser tab is not muted, and which speaker Windows is using.' : 'This browser is blocking sound. Allow sound for this page, then try again.';
+}
 async function answer(c) {
-  $('pick').hidden = true; $('call').hidden = false; $('log').replaceChildren(); $('log').lang = c.language; $('hang').hidden = false; $('back').hidden = true; $('type').hidden = false; $('state').textContent = 'Connecting';
-  out = new AudioContext({ sampleRate: 24000 });
-  if (c.listens) try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), ctx = new AudioContext({ sampleRate: 16000 });
-    await ctx.audioWorklet.addModule('/mic.js'); const node = new AudioWorkletNode(ctx, 'mic'); ctx.createMediaStreamSource(stream).connect(node);
-    node.port.onmessage = (e) => { if (ws?.readyState === 1) ws.send(e.data); }; mic = () => { stream.getTracks().forEach((t) => t.stop()); ctx.close(); mic = null; };
-  } catch { said('assistant', 'The microphone is not available. You can type instead.'); }
+  $('warn').hidden = true; openSound();
+  // Ask for the microphone before the call starts, so a refusal never uses up a call.
+  if (c.speak) try { await openMic(); } catch (e) {
+    blocked = true; await list(); $('warn').hidden = false;
+    $('warn').textContent = e.name === 'NotFoundError' ? 'No microphone was found. Connect one and reload this page, or type instead.' : `This window is not allowed to use the microphone. Open ${location.origin} in Chrome or Edge and choose Allow, or type instead.`;
+    return;
+  }
+  $('pick').hidden = true; $('call').hidden = false; $('ear').hidden = !c.speak; $('log').replaceChildren(); $('log').lang = c.language; $('hang').hidden = false; $('back').hidden = true; $('type').hidden = false; $('state').textContent = 'Connecting';
+  $('words').placeholder = c.speak ? 'Or type here' : "Type the client's reply";
+  if (!await openSound()) { $('warn').hidden = false; $('warn').textContent = 'This browser is blocking sound, so the assistant cannot be heard. Allow sound for this page.'; }
   ws = new WebSocket(`ws://${location.host}/phone?call=${c.id}`); ws.binaryType = 'arraybuffer';
   ws.onmessage = ({ data }) => {
     if (typeof data !== 'string') return play(data);
@@ -58,8 +77,8 @@ async function answer(c) {
     if (m.type === 'assistant' || m.type === 'client') { said(m.type, m.text); $('state').textContent = 'In call'; } else if (m.type === 'blocked') said('assistant', m.text); else if (m.type === 'stop') quiet(); else if (m.type === 'delay') $('state').textContent = `Reply started after ${m.ms} ms`;
   };
   ws.onclose = () => { mic?.(); $('type').hidden = $('hang').hidden = true; $('back').hidden = false; $('state').textContent = 'Call ended. The summary is on the lead in the CRM.'; };
-  $('words').focus();
+  if (!c.speak) $('words').focus();
 }
 $('type').onsubmit = (e) => { e.preventDefault(); const t = $('words').value.trim(); if (t && ws?.readyState === 1) ws.send(t); $('words').value = ''; };
-$('hang').onclick = () => { quiet(); ws.close(); }; $('back').onclick = () => { $('call').hidden = true; $('pick').hidden = false; list(); }; $('again').onclick = list; list();
+$('hang').onclick = () => { quiet(); ws.close(); }; $('back').onclick = () => { $('call').hidden = true; $('pick').hidden = false; list(); }; $('again').onclick = list; $('test').onclick = testSound; list();
 </script>
