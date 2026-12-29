@@ -11,7 +11,30 @@ npm run voice:demo
 
 Open http://127.0.0.1:8100 and press **Answer**. This uses a temporary CRM with made-up clients. Your own CRM is not touched and no phone rings.
 
-On this kind of computer you **type** the client's words. English replies are spoken in the voice built into Windows; Tamil and Hindi replies appear as text. Hearing speech, and speaking Tamil and Hindi, need the graphics card described in the [plan](../docs/AI_CALLING_PLAN.md).
+On this kind of computer you **type** the client's words. English replies are spoken in the voice built into Windows; Tamil and Hindi replies appear as text.
+
+### Speak instead of typing, in English
+
+A one-time free download of about 584 MB, then it works offline. From this folder, in PowerShell:
+
+```
+py -m venv .venv-ears
+.venv-ears\Scripts\python -m pip install --only-binary :all: faster-whisper==1.2.1 aiohttp==3.14.5 numpy==2.6.0
+.venv-ears\Scripts\hf download Systran/faster-whisper-small.en --revision d1d751a5f8271d482d14ca55d9e2deeebbae577f --local-dir models/whisper-small.en
+```
+
+`npm run voice:demo` then uses it by itself. Allow the microphone when the browser asks. Tamil and Hindi calls are still typed: hearing and speaking them needs the graphics card described in the [plan](../docs/AI_CALLING_PLAN.md).
+
+Measured on a laptop with an Intel i7-6820HQ, using computer-made American voices and 18 sentences, each once clean and once in noisy phone quality:
+
+| | Result |
+|---|---|
+| Key words right | 32 of 36. All four misses were area names (Velachery, Sholinganallur) |
+| Time to understand one sentence | About 0.7 seconds |
+| Pause before a reply | About 1.8 seconds, including 0.6 seconds to be sure the client has finished |
+| Silence and steady noise | No invented words |
+
+12 of the 18 sentences were also used to choose the settings, so expect real results to be lower. **Indian accents have not been measured.** List your own areas in the `EARS_AREAS` setting to help it spell them.
 
 ## What works
 
@@ -22,7 +45,8 @@ On this kind of computer you **type** the client's words. English replies are sp
 | "Stop" and "agent" | Tested |
 | Client interrupts, stays silent, hangs up, or is not understood | Tested with made-up sound |
 | Voice server or CRM link fails during a call | Tested. The client's sales agent gets an urgent call-back task |
-| Speech recognition and Tamil or Hindi speech | Written in `worker.py`, **never run on a graphics card** |
+| English speech recognition on an ordinary computer | Tested with a computer-made voice, up to a booked visit. **Not tested with a person or a microphone** |
+| Tamil and Hindi speech recognition and voice | Written in `worker.py`, **never run on a graphics card** |
 | Detecting speech on noisy calls | Basic. Compares loudness with the background, so noise may confuse it. Replace with Silero VAD on the graphics machine |
 | Phone line, live transfer, recording, several calls at once | **Not built** |
 

@@ -2,6 +2,8 @@
 // Starts a temporary CRM in memory with made-up clients, plus the voice server. Nothing is saved, no phone rings, and your own CRM is not touched.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 delete process.env.ANTHROPIC_API_KEY; // the demo uses the fixed script and sends nothing to any outside service
 const secret = (process.env.VOICE_BRIDGE_SECRET = randomBytes(24).toString('hex'));
 const { openDb, migrate } = await import('../server/src/db.ts'), { seed } = await import('../server/src/seed.ts'), { buildApp } = await import('../server/src/app.ts'), { scheduleCall } = await import('../server/src/voice.ts');
@@ -20,13 +22,22 @@ for (const [i, language] of ['en', 'ta', 'hi', 'en', 'ta', 'hi'].entries()) {
   watch.set(call.id, name);
 }
 const app = await buildApp(db);
-await app.listen({ port: Number(process.env.DEMO_CRM_PORT) || 4100, host: '127.0.0.1' });
+await app.listen({ port: Number(process.env.DEMO_CRM_PORT) || 4100, host: '127.0.0.1' }).catch((e) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.error('\nThe demo is already running, probably in another terminal tab. Press Ctrl+C there, then try again.\n');
+  process.exit(1);
+});
 const { port } = app.server.address() as { port: number }, windows = process.platform === 'win32';
-const voice = spawn(windows ? 'py' : 'python3', ['server.py'], { cwd: import.meta.dirname, stdio: 'inherit', env: { ...process.env, CRM_URL: `http://127.0.0.1:${port}`, VOICE_BRIDGE_SECRET: secret, VOICE_URL: process.env.VOICE_URL ?? (windows ? 'windows' : '') } });
+const python = path.join(import.meta.dirname, '.venv-ears', windows ? 'Scripts/python.exe' : 'bin/python');
+const listens = existsSync(python) && existsSync(path.join(import.meta.dirname, 'models/whisper-small.en/model.bin'));
+const ears = listens ? spawn(python, ['worker.py', 'hear-pc'], { cwd: import.meta.dirname, stdio: ['ignore', 'ignore', 'inherit'] }) : null;
+ears?.on('exit', (code) => { if (code) console.error('The listening program stopped. Is port 8101 already in use?'); });
+process.on('exit', () => ears?.kill());
+const voice = spawn(listens ? python : windows ? 'py' : 'python3', ['server.py'], { cwd: import.meta.dirname, stdio: 'inherit', env: { ...process.env, CRM_URL: `http://127.0.0.1:${port}`, VOICE_BRIDGE_SECRET: secret, ...(listens && { EARS_URL: 'http://127.0.0.1:8101', EARS_LANGUAGES: 'en' }), VOICE_URL: process.env.VOICE_URL ?? (windows ? 'windows' : '') } });
 voice.on('error', () => { console.error('Python was not found. Install Python 3.11 or newer, then: py -m pip install aiohttp numpy'); process.exit(1); });
 voice.on('exit', (code) => process.exit(code ?? 0));
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { voice.kill(); process.exit(0); });
-console.log(`\nTest phone: http://127.0.0.1:${process.env.PORT ?? 8100}\nPress Ctrl+C to stop. After each call, what the CRM saved appears here.\n`);
+console.log(`\nTest phone: http://127.0.0.1:${process.env.PORT ?? 8100}${listens ? '\nEnglish calls listen to your microphone after about 10 seconds of loading.' : ''}\nPress Ctrl+C to stop. After each call, what the CRM saved appears here.\n`);
 
 setInterval(async () => {
   for (const c of await db.q(`SELECT v.id, v.summary, l.id lead, s.name stage FROM voice_calls v JOIN leads l ON l.id = v.lead_id JOIN stages s ON s.key = l.stage_key WHERE v.status = 'completed'`)) {

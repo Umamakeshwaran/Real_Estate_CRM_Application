@@ -28,10 +28,10 @@ let info, ws, out, mic, until = 0, playing = [];
 async function list() {
   const r = await fetch('/calls'); info = await r.json(); $('calls').replaceChildren();
   if (info.error) { $('about').textContent = info.error; return; }
-  $('about').textContent = 'Practice calls waiting in the CRM. No real phone rings. ' + (info.listens ? 'Speak into the microphone.' : 'Speech recognition is off, so you type the client\'s words.') + (info.speaks === 'windows' ? ' The assistant speaks English only.' : info.speaks ? '' : ' The assistant\'s voice is off.');
+  $('about').textContent = 'Practice calls waiting in the CRM. No real phone rings. ' + (!info.calls.some((c) => c.listens) ? 'Speech recognition is off, so you type the client\'s words.' : info.calls.every((c) => c.listens) ? 'Speak into the microphone.' : 'Speak into the microphone on calls marked Speak. Type on the others.') + (info.speaks === 'windows' ? ' The assistant speaks English only.' : info.speaks ? '' : ' The assistant\'s voice is off.');
   for (const c of info.calls) {
     const li = document.createElement('li'), who = document.createElement('div'), small = document.createElement('small'), b = document.createElement('button');
-    who.textContent = c.name; small.textContent = `${PURPOSE[c.purpose] ?? c.purpose}, ${LANG[c.language] ?? c.language}`; who.append(small);
+    who.textContent = c.name; small.textContent = `${PURPOSE[c.purpose] ?? c.purpose}, ${LANG[c.language] ?? c.language}. ${c.listens ? 'Speak' : 'Type'}`; who.append(small);
     b.textContent = 'Answer'; b.className = 'main'; b.onclick = () => answer(c); li.append(who, b); $('calls').append(li);
   }
   if (!info.calls.length) $('calls').textContent = 'Nothing is waiting. Schedule a practice call in the CRM first.';
@@ -46,7 +46,7 @@ function play(data) {
 async function answer(c) {
   $('pick').hidden = true; $('call').hidden = false; $('log').replaceChildren(); $('log').lang = c.language; $('hang').hidden = false; $('back').hidden = true; $('type').hidden = false; $('state').textContent = 'Connecting';
   out = new AudioContext({ sampleRate: 24000 });
-  if (info.listens) try {
+  if (c.listens) try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), ctx = new AudioContext({ sampleRate: 16000 });
     await ctx.audioWorklet.addModule('/mic.js'); const node = new AudioWorkletNode(ctx, 'mic'); ctx.createMediaStreamSource(stream).connect(node);
     node.port.onmessage = (e) => { if (ws?.readyState === 1) ws.send(e.data); }; mic = () => { stream.getTracks().forEach((t) => t.stop()); ctx.close(); mic = null; };

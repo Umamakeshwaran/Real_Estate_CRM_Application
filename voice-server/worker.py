@@ -1,14 +1,44 @@
 """Runs one speech model as a small local service, in that model's own Python environment.
 
+  .venv-ears/Scripts/python worker.py hear-pc   English speech to text on port 8101, on an ordinary computer (Whisper small.en)
   .venv-stt/bin/python worker.py hear     speech to text on port 8101 (IndicConformer for Tamil and Hindi, Whisper for English)
   .venv-tts/bin/python worker.py speak    text to speech on port 8102 (Maya 2 Native)
 
-Needs a graphics card. NOT yet run on one: test it on the rented machine first.
+The last two need a graphics card and have NOT yet run on one: test them on the rented machine first.
 """
-import asyncio, sys, threading
+import asyncio, os, sys, threading
+from pathlib import Path
 from aiohttp import web
 
 VOICES = {"ta": "Kayal", "hi": "Ishwari", "en": "Kayal"}  # replace with the best-scoring voices from the voice test
+
+
+# Without these words "sixty lakhs" is heard as "sixty locks". Put your own areas in EARS_AREAS.
+WORDS = "A call about buying property in Chennai. Budget 40 lakhs, 1.5 crore. Plot, villa, apartment, square foot. Areas: "
+AREAS = "Velachery, Tambaram, Kelambakkam, Muttukadu."
+
+
+def load_hear_pc(folder=Path(__file__).resolve().parent / "models/whisper-small.en"):
+    import numpy
+    import faster_whisper.transcribe as inside
+    from faster_whisper import WhisperModel
+    hint, frames, pad = WORDS + os.environ.get("EARS_AREAS", AREAS), [3000], inside.pad_or_trim
+    # faster-whisper 1.2.1 fills every clip up to 30 seconds, which takes about 3.5 seconds on a laptop. Short clips need about 1.
+    inside.pad_or_trim = lambda a, length=3000, **k: pad(a, min(length, frames[0]), **k)
+    model = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
+
+    def hear(audio, lang):
+        if lang != "en":
+            return ""
+        sound = numpy.frombuffer(audio, "<i2").astype(numpy.float32) / 32768
+        # Without the speech filter, Whisper writes words such as "Thank you" when it hears only noise.
+        # Too little room after the words, or no limit on length, can make it repeat itself for half a minute.
+        frames[0] = min(3000, max(800, len(sound) // 160 + 300))
+        parts, _ = model.transcribe(sound, language="en", beam_size=1, temperature=0, max_new_tokens=80, vad_filter=True,
+                                    condition_on_previous_text=False, without_timestamps=True, initial_prompt=hint)
+        return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.8)
+    hear(b"\0" * 32000, "en")
+    return hear
 
 
 def load_hear():
@@ -84,7 +114,9 @@ def speak_app(speak):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["hear"]:
+    if sys.argv[1:] == ["hear-pc"]:
+        web.run_app(hear_app(load_hear_pc()), host="127.0.0.1", port=8101)
+    elif sys.argv[1:] == ["hear"]:
         web.run_app(hear_app(load_hear()), host="127.0.0.1", port=8101)
     elif sys.argv[1:] == ["speak"]:
         web.run_app(speak_app(load_speak()), host="127.0.0.1", port=8102)

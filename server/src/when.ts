@@ -24,7 +24,7 @@ function dayOf(t: string, now: Date): number | undefined {
 }
 
 function minutesOf(t: string): number | undefined {
-  const found = [...t.matchAll(/(?<![\d.:])(\d{1,2})(?:([.:])(\d{1,2})|\s(\d{2}))?(?![\d.:])/g)].flatMap((m) => {
+  const found = [...t.matchAll(/(?<![\d.:])(\d{1,2})(?:([.:])(\d{1,2})|\s(\d{2}))?(?!\d|[.:]\d)/g)].flatMap((m) => {
     const before = t.slice(0, m.index), after = t.slice(m.index + m[0].length);
     const clock = after.match(/^\s*([ap])\.?\s?m\b/)?.[1];
     // Halves and quarters arrive as 10.5 and 10.25: பத்தரை, साढ़े दस, सवा दस.

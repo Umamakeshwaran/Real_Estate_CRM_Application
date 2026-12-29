@@ -19,9 +19,10 @@ SORRY = {
 class Call:
     """`line` carries the call: send_audio(bytes), stop_audio() and tell(kind, **facts)."""
 
-    def __init__(self, crm, token, line, ears, voice, silence=SILENCE, longest=LONGEST):
+    def __init__(self, crm, token, line, ears, voice, silence=SILENCE, longest=LONGEST, hears=None):
         self.crm, self.token, self.line, self.ears, self.voice = crm, token, line, ears, voice
         self.silence, self.longest, self.lang = silence, longest, "en"
+        self.hears = hears  # the languages the speech engine knows, or None for all
         self.turns, self.heard = Turns(), asyncio.Queue()
         self.talking_since, self.can_interrupt, self.replies = None, False, []
 
@@ -49,6 +50,8 @@ class Call:
                 await self.line.tell("blocked", text=first["blocked"])
                 return
             self.lang = first["language"]
+            if self.hears is not None and self.lang not in self.hears:
+                self.ears = None  # this client is typed, not heard
             async with asyncio.timeout(self.longest):
                 # The opening line says this is an automated call and how to stop it, so it is always heard in full.
                 await self.say(first["text"], interruptible=False)

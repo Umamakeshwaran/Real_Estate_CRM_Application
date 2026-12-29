@@ -3,6 +3,7 @@
   CRM_URL               the CRM, for example http://127.0.0.1:4000
   VOICE_BRIDGE_SECRET   the same secret as in the CRM
   EARS_URL              speech to text service. Without it, the client's words are typed on the test phone
+  EARS_LANGUAGES        languages that service knows, for example en or en,ta,hi. Default: all three
   VOICE_URL             text to speech service, or "windows" for the built-in English voice. Without it, replies are shown as text
   PORT                  default 8100
 
@@ -47,7 +48,7 @@ async def local_only(request, handler):
     return await handler(request)
 
 
-def build(crm_url, secret, ears_url="", voice_url="", most=1, **limits):
+def build(crm_url, secret, ears_url="", voice_url="", hears=("en", "ta", "hi"), most=1, **limits):
     app = web.Application(middlewares=[local_only])
     busy, uses = set(), {}
 
@@ -70,8 +71,8 @@ def build(crm_url, secret, ears_url="", voice_url="", most=1, **limits):
         except (aiohttp.ClientError, TimeoutError) as e:
             log.error("CRM not reachable: %s", type(e).__name__)
             return web.json_response({"error": "The CRM did not answer. Check CRM_URL and VOICE_BRIDGE_SECRET."}, status=502)
-        return web.json_response({"listens": bool(ears_url), "speaks": voice_url if voice_url in ("", "windows") else "all",
-                                  "calls": [{"id": k, "name": c["client_name"], "language": c["language"], "purpose": c["purpose"]} for k, c in waiting.items()]})
+        return web.json_response({"speaks": voice_url if voice_url in ("", "windows") else "all",
+                                  "calls": [{"id": k, "name": c["client_name"], "language": c["language"], "purpose": c["purpose"], "listens": bool(ears_url) and c["language"] in hears} for k, c in waiting.items()]})
 
     async def phone(request):
         ws = web.WebSocketResponse(max_msg_size=64_000, heartbeat=20)
@@ -86,7 +87,7 @@ def build(crm_url, secret, ears_url="", voice_url="", most=1, **limits):
             if not chosen:
                 await line.tell("blocked", text="This call is no longer waiting.")
                 return ws
-            call = Call(uses["crm"], chosen["token"], line, uses["ears"], uses["voice"], **limits)
+            call = Call(uses["crm"], chosen["token"], line, uses["ears"], uses["voice"], hears=hears, **limits)
 
             async def talk():
                 await call.run()
@@ -116,4 +117,4 @@ if __name__ == "__main__":
     if not os.environ.get("CRM_URL") or not os.environ.get("VOICE_BRIDGE_SECRET"):
         sys.exit(__doc__)
     e = os.environ
-    web.run_app(build(e["CRM_URL"], e["VOICE_BRIDGE_SECRET"], e.get("EARS_URL", ""), e.get("VOICE_URL", "")), host="127.0.0.1", port=int(e.get("PORT", 8100)))
+    web.run_app(build(e["CRM_URL"], e["VOICE_BRIDGE_SECRET"], e.get("EARS_URL", ""), e.get("VOICE_URL", ""), tuple(e.get("EARS_LANGUAGES", "en,ta,hi").split(","))), host="127.0.0.1", port=int(e.get("PORT", 8100)))

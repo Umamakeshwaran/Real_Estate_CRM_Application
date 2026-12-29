@@ -65,6 +65,15 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(job, 5)
         self.assertEqual((crm.turns, crm.ends, len(call.replies)), (["yes", "stop"], [None], 2))
 
+    async def test_a_language_the_engine_does_not_know_is_typed(self):
+        crm, line = FakeCrm(), Line()
+        async def hear(audio, lang): raise AssertionError("must not be used")
+        call = Call(crm, "t", line, hear, None, hears=("ta",))
+        job = asyncio.create_task(call.run())
+        await until(lambda: line.told); call.audio(sound(0.6) + sound(1, 0)); call.typed("stop")
+        await asyncio.wait_for(job, 5)
+        self.assertEqual((crm.turns, crm.ends), (["stop"], [None]))
+
     async def test_opening_is_heard_in_full_but_replies_can_be_cut(self):
         crm, line, first = FakeCrm(), Line(), []
         crm.on_turn = lambda: first.append((line.stops, line.audio))
